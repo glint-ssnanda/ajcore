@@ -685,6 +685,7 @@ class AJCore_REST_API {
 			'/ops/chat/sessions/(?P<id>\d+)/reply'    => array( 'methods' => 'POST', 'callback' => 'reply_ops_chat_session', 'permission' => 'can_manage_ops_api' ),
 			'/ops/chat/sessions/(?P<id>\d+)/auto-reply' => array( 'methods' => 'POST', 'callback' => 'auto_reply_ops_chat_session', 'permission' => 'can_manage_ops_api' ),
 			'/ops/chat/sessions/(?P<id>\d+)/mute-automation' => array( 'methods' => 'POST', 'callback' => 'mute_ops_chat_session_automation', 'permission' => 'can_manage_ops_api' ),
+			'/ops/chat/sessions/(?P<id>\d+)/state'    => array( 'methods' => 'POST', 'callback' => 'set_ops_chat_session_state', 'permission' => 'can_manage_ops_api' ),
 			'/ops/chat/sessions/(?P<id>\d+)/claim'    => array( 'methods' => 'POST', 'callback' => 'claim_ops_chat_session', 'permission' => 'can_manage_ops_api' ),
 			'/ops/chat/sessions/(?P<id>\d+)/unclaim'  => array( 'methods' => 'POST', 'callback' => 'unclaim_ops_chat_session', 'permission' => 'can_manage_ops_api' ),
 			'/ops/chat/sessions/(?P<id>\d+)/close'    => array( 'methods' => 'POST', 'callback' => 'close_ops_chat_session', 'permission' => 'can_manage_ops_api' ),
@@ -5109,7 +5110,89 @@ class AJCore_REST_API {
 			'assignedStaffId'    => isset( $row['assigned_staff_id'] ) && null !== $row['assigned_staff_id'] ? (int) $row['assigned_staff_id'] : null,
 			'assignedStaffName'  => (string) ( $row['assigned_staff_name'] ?? '' ),
 			'automationMuted'    => ! empty( $row['automation_muted'] ),
+			'aiState'            => (string) ( $row['ai_state'] ?? '' ),
+			'stateReason'        => (string) ( $row['state_reason'] ?? '' ),
+			'stateChangedAt'     => (string) ( $row['state_changed_at'] ?? '' ),
 		);
+	}
+
+	/** Conversation states, same names in AJOps and AJMCP ('abuse' is chat-only: AJMCP reports it as suspended). */
+	const CHAT_STATES = array( 'ai_active', 'awaiting_customer', 'awaiting_action', 'human_requested', 'human_active', 'spam', 'abuse', 'suspended', 'resolved', 'closed' );
+	/** Nothing is sent to these visitors: no automated reply, no transcript email. Their messages are still stored. */
+	const CHAT_SUPPRESSED_STATES = array( 'spam', 'abuse', 'suspended' );
+
+	private function is_chat_suppressed( $session ) {
+		return in_array( (string) ( $session['ai_state'] ?? '' ), self::CHAT_SUPPRESSED_STATES, true );
+	}
+
+	/** Until the plugin upgrade has added the state columns, chat keeps working without states. */
+	private function chat_states_available() {
+		static $available = null;
+		if ( null === $available ) {
+			$pdb   = $this->get_portal_db();
+			$table = $this->get_chat_sessions_table();
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$available = $this->table_exists( $pdb, $table ) && (bool) $pdb->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'state_changed_at'" );
+		}
+		return $available;
+	}
+
+	/** Stores a state. $extra holds further columns for the same update (e.g. automation_muted). */
+	private function set_chat_state( $session_id, $state, $reason = '', $extra = array() ) {
+		$data = $extra;
+		if ( $this->chat_states_available() ) {
+			$data['ai_state']         = $state;
+			$data['state_reason']     = mb_substr( sanitize_text_field( (string) $reason ), 0, 190 );
+			$data['state_changed_at'] = current_time( 'mysql' );
+		}
+		if ( ! $data ) {
+			return true;
+		}
+		return false !== $this->get_portal_db()->update( $this->get_chat_sessions_table(), $data, array( 'id' => $session_id ) );
+	}
+
+	/**
+	 * AJOps reports the conversation's state. spam / abuse / suspended end automation silently and keep the whole
+	 * conversation; human_active pauses the AI; ai_active hands the chat back to it (also how a wrongly classified chat is
+	 * restored).
+	 */
+	public function set_ops_chat_session_state( WP_REST_Request $request ) {
+		$pdb        = $this->get_portal_db();
+		$s_table    = $this->get_chat_sessions_table();
+		$session_id = absint( $request['id'] );
+		$state      = sanitize_key( (string) $request->get_param( 'state' ) );
+		if ( ! in_array( $state, self::CHAT_STATES, true ) ) {
+			return new WP_Error( 'chat_invalid_state', __( 'Unknown chat state.', 'ajforms' ), array( 'status' => 400 ) );
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$session = $this->table_exists( $pdb, $s_table ) && $session_id ? $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A ) : null;
+		if ( ! $session ) {
+			return new WP_Error( 'not_found', __( 'Live Chat session not found.', 'ajforms' ), array( 'status' => 404 ) );
+		}
+		// The AI's own progress may not undo a decision: only an explicit restore / handback (ai_active with force) does.
+		$force = rest_sanitize_boolean( $request->get_param( 'force' ) );
+		$locked = $this->is_chat_suppressed( $session ) || 'human_active' === (string) ( $session['ai_state'] ?? '' );
+		if ( $locked && ! $force && in_array( $state, array( 'ai_active', 'awaiting_customer', 'awaiting_action', 'human_requested' ), true ) ) {
+			return new WP_Error( 'chat_state_locked', __( 'This chat is handled by staff or suppressed.', 'ajforms' ), array( 'status' => 409 ) );
+		}
+
+		$extra = array();
+		if ( 'human_active' === $state || in_array( $state, self::CHAT_SUPPRESSED_STATES, true ) ) {
+			$extra['automation_muted'] = 1;
+		} elseif ( 'ai_active' === $state && $force ) {
+			$extra['automation_muted']    = 0;
+			$extra['assigned_staff_id']   = null;
+			$extra['assigned_staff_name'] = '';
+		}
+		if ( ! $this->set_chat_state( $session_id, $state, (string) $request->get_param( 'reason' ), $extra ) ) {
+			return new WP_Error( 'chat_state_failed', __( 'Could not update this chat.', 'ajforms' ), array( 'status' => 500 ) );
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$updated   = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
+		$formatted = $this->format_chat_session_row( $updated );
+		$this->notify_ajops_chat( $formatted, null );
+		return rest_ensure_response( array( 'session' => $formatted ) );
 	}
 
 	private function format_chat_message_row( $row ) {
@@ -5332,6 +5415,10 @@ class AJCore_REST_API {
 		if ( 'open' !== (string) $session['status'] ) {
 			$pdb->update( $s_table, array( 'status' => 'open', 'closed_at' => null ), array( 'id' => $session_id ), array( '%s', '%s' ), array( '%d' ) );
 		}
+		// The visitor is back: a finished conversation continues, with staff when they had it. Suppressed chats stay suppressed.
+		if ( in_array( (string) ( $session['ai_state'] ?? '' ), array( 'resolved', 'closed' ), true ) ) {
+			$this->set_chat_state( $session_id, empty( $session['automation_muted'] ) ? 'ai_active' : 'human_active' );
+		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$updated_session = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
@@ -5435,7 +5522,7 @@ class AJCore_REST_API {
 		// A real human just engaged — stop auto-replying on this session so the bot doesn't talk
 		// over them. (Automated replies use a separate endpoint — see auto_reply_ops_chat_session()
 		// below — specifically so THEY don't trip this same flag on themselves.)
-		$pdb->update( $s_table, array( 'automation_muted' => 1 ), array( 'id' => $session_id ), array( '%d' ), array( '%d' ) );
+		$this->set_chat_state( $session_id, 'human_active', $sender_name, array( 'automation_muted' => 1 ) );
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$updated_session = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
@@ -5456,6 +5543,12 @@ class AJCore_REST_API {
 		$session_id = absint( $request['id'] );
 		if ( ! $this->table_exists( $pdb, $s_table ) || ! $session_id ) {
 			return new WP_Error( 'not_found', __( 'Live Chat session not found.', 'ajforms' ), array( 'status' => 404 ) );
+		}
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$session = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
+		if ( $session && ( $this->is_chat_suppressed( $session ) || 'human_active' === (string) ( $session['ai_state'] ?? '' ) ) ) {
+			return new WP_Error( 'chat_automation_stopped', __( 'Automated replies are off for this chat.', 'ajforms' ), array( 'status' => 409 ) );
 		}
 
 		$body = sanitize_textarea_field( (string) $request->get_param( 'body' ) );
@@ -5568,13 +5661,16 @@ class AJCore_REST_API {
 
 		$now = current_time( 'mysql' );
 		$pdb->update( $s_table, array( 'status' => 'closed', 'closed_at' => $now ), array( 'id' => $session_id ), array( '%s', '%s' ), array( '%d' ) );
+		if ( ! $this->is_chat_suppressed( $session ) ) {
+			$this->set_chat_state( $session_id, 'closed' );
+		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$updated_session = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
 		$formatted       = $this->format_chat_session_row( $updated_session );
 		$this->notify_ajops_chat( $formatted, null );
 
-		if ( $send_email_transcript ) {
+		if ( $send_email_transcript && ! $this->is_chat_suppressed( $session ) ) {
 			$this->maybe_send_chat_transcript_email( $updated_session );
 		}
 
@@ -5658,6 +5754,11 @@ class AJCore_REST_API {
 			array( '%d', '%s' ),
 			array( '%d' )
 		);
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$claimed = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
+		if ( $claimed && ! $this->is_chat_suppressed( $claimed ) ) {
+			$this->set_chat_state( $session_id, 'human_active', $staff_name );
+		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$updated_session = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
@@ -5683,6 +5784,12 @@ class AJCore_REST_API {
 			array( '%d', '%s' ),
 			array( '%d' )
 		);
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$released = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );
+		if ( $released && 'human_active' === (string) ( $released['ai_state'] ?? '' ) ) {
+			// Claimed but never answered: the AI continues. Once staff wrote, the chat waits for a person until it is handed back.
+			$this->set_chat_state( $session_id, empty( $released['automation_muted'] ) ? 'ai_active' : 'human_requested' );
+		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$updated_session = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$s_table}` WHERE id = %d", $session_id ), ARRAY_A );

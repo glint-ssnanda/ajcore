@@ -24307,6 +24307,9 @@ class AJForms_Admin {
 									<?php else : ?>
 										<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#f1f5f9;color:#64748b;font-size:11px;font-weight:700;"><?php esc_html_e( 'Closed', 'ajforms' ); ?></span>
 									<?php endif; ?>
+									<?php if ( ! empty( $chat_session['aiState'] ) && 'closed' !== $chat_session['aiState'] ) : ?>
+										<div style="margin-top:3px;font-size:11px;color:<?php echo in_array( $chat_session['aiState'], AJCore_REST_API::CHAT_SUPPRESSED_STATES, true ) ? '#b91c1c' : '#64748b'; ?>;" title="<?php echo esc_attr( $chat_session['stateReason'] ); ?>"><?php echo esc_html( str_replace( 'Ai ', 'AI ', ucfirst( str_replace( '_', ' ', $chat_session['aiState'] ) ) ) ); ?></div>
+									<?php endif; ?>
 								</td>
 								<td><?php echo esc_html( $chat_session['assignedStaffName'] ?: '—' ); ?></td>
 								<td><?php echo esc_html( $chat_session['lastMessageAt'] ?: $chat_session['createdAt'] ); ?></td>

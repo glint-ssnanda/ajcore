@@ -933,6 +933,9 @@ class AJForms_Activator {
 			assigned_staff_id bigint(20) unsigned NULL,
 			assigned_staff_name varchar(255) DEFAULT '' NOT NULL,
 			automation_muted tinyint(1) DEFAULT 0 NOT NULL,
+			ai_state varchar(20) DEFAULT '' NOT NULL,
+			state_reason varchar(190) DEFAULT '' NOT NULL,
+			state_changed_at datetime NULL,
 			created_at datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
 			last_message_at datetime NULL,
 			closed_at datetime NULL,
@@ -2223,6 +2226,16 @@ class AJForms_Activator {
 		}
 		if ( ! $db->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'automation_muted'" ) ) {
 			$db->query( "ALTER TABLE `{$table}` ADD COLUMN automation_muted tinyint(1) DEFAULT 0 NOT NULL" );
+		}
+		// Conversation state shared with AJOps and AJMCP (AJCore_REST_API::CHAT_STATES). '' = chat from before states.
+		if ( ! $db->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'ai_state'" ) ) {
+			$db->query( "ALTER TABLE `{$table}` ADD COLUMN ai_state varchar(20) DEFAULT '' NOT NULL" );
+		}
+		if ( ! $db->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'state_reason'" ) ) {
+			$db->query( "ALTER TABLE `{$table}` ADD COLUMN state_reason varchar(190) DEFAULT '' NOT NULL" );
+		}
+		if ( ! $db->get_var( "SHOW COLUMNS FROM `{$table}` LIKE 'state_changed_at'" ) ) {
+			$db->query( "ALTER TABLE `{$table}` ADD COLUMN state_changed_at datetime NULL" );
 		}
 	}
 
