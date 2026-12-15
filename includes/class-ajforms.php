@@ -1468,9 +1468,20 @@ class AJForms {
 		return $this->is_portal_user_account();
 	}
 
+	/**
+	 * Whether a post really is the portal page. The saved page ID alone is not proof: a content sync can replace the
+	 * page behind that ID with an ordinary public one (intlord.com: Rentals), which must not ask visitors to log in.
+	 */
+	private function is_customer_portal_post( $post ) {
+		return $post instanceof WP_Post
+			&& 'trash' !== $post->post_status
+			&& ( has_shortcode( (string) $post->post_content, 'aj_customer_portal' )
+				|| ( 'page' === $post->post_type && in_array( $post->post_name, array( 'client-portal', 'file-library' ), true ) ) );
+	}
+
 	private function get_customer_portal_page_id() {
 		$page_id = absint( get_option( 'ajcore_customer_portal_page_id', 0 ) );
-		if ( $page_id && 'trash' !== get_post_status( $page_id ) ) {
+		if ( $page_id && $this->is_customer_portal_post( get_post( $page_id ) ) ) {
 			return $page_id;
 		}
 
@@ -1599,7 +1610,7 @@ class AJForms {
 		}
 
 		$portal_page_id = absint( get_option( 'ajcore_customer_portal_page_id', 0 ) );
-		$is_portal_page = $portal_page_id && (int) $post->ID === $portal_page_id;
+		$is_portal_page = $portal_page_id && (int) $post->ID === $portal_page_id && $this->is_customer_portal_post( $post );
 		$has_shortcode  = has_shortcode( (string) $post->post_content, 'aj_customer_portal' );
 		if ( ! $is_portal_page && ! $has_shortcode ) {
 			return;
