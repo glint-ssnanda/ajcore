@@ -920,7 +920,7 @@ class AJCore_Zoho_Mail {
 		if ( '' !== $folder && '' !== $acct ) {
 			return array( 'account' => $acct, 'folder' => $folder, 'id' => (string) $message_id );
 		}
-		$ckey  = 'ajcore_zm_loc_' . md5( (string) $message_id );
+		$ckey  = 'ajcore_zm_loc2_' . md5( (string) $message_id );
 		$cache = get_transient( $ckey );
 		if ( is_array( $cache ) && ! empty( $cache['folder'] ) ) {
 			return $cache;
@@ -930,6 +930,13 @@ class AJCore_Zoho_Mail {
 			return null;
 		}
 		$when_ts = strtotime( $this->timestamp_to_mysql( self::deep_find( $details, 'createdAt' ) ) . ' UTC' );
+		// The copy has the original's sender. Without this check a staff reply ("Re: <same subject>", in Sent) to an
+		// earlier notice with the same subject was taken for the message, so its attachments came back empty.
+		$from        = self::email_only( self::deep_string( $details, array( 'fromAddress' ) ) );
+		$same_sender = static function ( array $r ) use ( $from ) {
+			$got = self::email_only( isset( $r['fromAddress'] ) ? (string) $r['fromAddress'] : '' );
+			return '' === $from || '' === $got || $from === $got;
+		};
 		// Quickest and most exact: a long number in the preview (an order or invoice number) finds the copy directly.
 		if ( preg_match( '/\b\d{8,}\b/', self::deep_string( $details, array( 'summary' ) ), $nm ) ) {
 			$nres = $this->api_request( '/accounts/' . rawurlencode( $acct ) . '/messages/search', array( 'searchKey' => 'entire:' . $nm[0], 'limit' => 50, 'includeto' => 'true' ) );
@@ -937,7 +944,7 @@ class AJCore_Zoho_Mail {
 				$nbest = null;
 				$ngap  = null;
 				foreach ( $nres['data']['data'] as $r ) {
-					if ( ! is_array( $r ) || empty( $r['messageId'] ) || empty( $r['folderId'] ) ) {
+					if ( ! is_array( $r ) || empty( $r['messageId'] ) || empty( $r['folderId'] ) || ! $same_sender( $r ) ) {
 						continue;
 					}
 					$ms = isset( $r['receivedTime'] ) ? (float) $r['receivedTime'] : 0;
@@ -1015,6 +1022,9 @@ class AJCore_Zoho_Mail {
 				if ( '' === $sub || ( $sub !== $want && false === strpos( $sub, $want ) && false === strpos( $want, $sub ) ) ) {
 					continue;
 				}
+				if ( ! $same_sender( $r ) ) {
+					continue;
+				}
 				$same++;
 				$ms = isset( $r['receivedTime'] ) ? (float) $r['receivedTime'] : 0;
 				$d  = ( $when && $ms ) ? abs( ( $ms > 1e11 ? $ms / 1000 : $ms ) - $when ) : PHP_INT_MAX;
@@ -1032,16 +1042,21 @@ class AJCore_Zoho_Mail {
 		}
 		}
 		if ( ! $best ) {
-			$debug[] = 'your own mailbox search returned ' . $seen . ' message(s), none with this subject (is this login a member of the mailbox so mail is also delivered to it?) [searched: ' . implode( ' ; then ', $keys ) . ']';
+			$debug[] = 'your own mailbox search returned ' . $seen . ' message(s), none with this subject and sender (is this login a member of the mailbox so mail is also delivered to it?) [searched: ' . implode( ' ; then ', $keys ) . ']';
 			return null;
 		}
 		if ( $gap > 6 * HOUR_IN_SECONDS ) {
-			$debug[] = 'looked through ' . $seen . ' search results (' . $same . ' with this subject): the closest is ' . ( PHP_INT_MAX === $gap ? 'undated' : (int) ( $gap / 3600 ) . ' h away' ) . ', so this message was probably not delivered to your own mailbox';
+			$debug[] = 'looked through ' . $seen . ' search results (' . $same . ' with this subject and sender): the closest is ' . ( PHP_INT_MAX === $gap ? 'undated' : (int) ( $gap / 3600 ) . ' h away' ) . ', so this message was probably not delivered to your own mailbox';
 			return null;
 		}
 		$loc = array( 'account' => $acct, 'folder' => (string) $best['folderId'], 'id' => (string) $best['messageId'] );
 		set_transient( $ckey, $loc, 30 * DAY_IN_SECONDS );
 		return $loc;
+	}
+
+	/** The bare lowercase address in "Name <a@b.c>", "&lt;a@b.c&gt;" or "a@b.c"; '' when there is none. */
+	private static function email_only( $value ) {
+		return preg_match( '/[^\s<>"\',;]+@[^\s<>"\',;]+/', html_entity_decode( (string) $value, ENT_QUOTES, 'UTF-8' ), $m ) ? strtolower( $m[0] ) : '';
 	}
 
 	/** All non-empty string values of a response by path, for finding (and explaining) which field holds the body. */
@@ -1214,37 +1229,38 @@ class AJCore_Zoho_Mail {
 		} elseif ( ! preg_match( '/(\.\.\.|…)\s*$/u', trim( $body_text ) ) ) {
 			$body_debug = array(); // the summary is not cut off, so it is the whole message
 		}
-		$att_debug = array(); // why the attachment list could not be read; '' when it was
-		$loc       = $this->locate_message( (string) $message_id, $details, $att_debug );
-		if ( ! $loc ) {
-			array_unshift( $att_debug, 'message copy not found in your own mailbox' );
+		// PDFs come from the Shared Mailbox API, which lists this exact message; their "s:" ids tell intake_attachment() to
+		// download from the shared mailbox. The own-mailbox copy is a lookup by subject, sender and time, so it is only the
+		// fallback. An empty list with no error is final unless Zoho flags the message as having attachments.
+		$att_debug = array(); // why the attachment list could not be read; empty when it was
+		$shared    = $this->shared_pdf_attachments( (string) $message_id, $address );
+		$has_flag  = self::deep_find( $details, 'hasAttachments' );
+		if ( is_wp_error( $shared ) ) {
+			$att_debug[] = 'shared mailbox attachment list: ' . $shared->get_error_message();
 		} else {
-			$base = '/accounts/' . rawurlencode( $loc['account'] ) . '/folders/' . rawurlencode( $loc['folder'] ) . '/messages/' . rawurlencode( $loc['id'] );
-			$info = $this->api_request( $base . '/attachmentinfo' );
-			if ( is_wp_error( $info ) ) {
-				$att_debug[] = 'attachment list: ' . $info->get_error_message();
-			} elseif ( 200 !== $info['status'] ) {
-				$att_debug[] = 'attachment list: HTTP ' . $info['status'] . ' ' . substr( preg_replace( '/\s+/', ' ', (string) $info['raw'] ), 0, 100 );
-			} else {
-				foreach ( (array) ( isset( $info['data']['data']['attachments'] ) ? $info['data']['data']['attachments'] : array() ) as $a ) {
-					$name = isset( $a['attachmentName'] ) ? (string) $a['attachmentName'] : '';
-					if ( '' === $name || empty( $a['attachmentId'] ) || 0 !== strcasecmp( substr( $name, -4 ), '.pdf' ) ) {
-						continue;
-					}
-					$pdfs[] = array( 'filename' => $name, 'attachment_id' => (string) $a['attachmentId'], 'size' => isset( $a['attachmentSize'] ) ? (int) $a['attachmentSize'] : 0 );
-				}
-			}
+			$pdfs = $shared;
 		}
-		// No copy in the login's own mailbox (shared-mailbox mail is not always delivered there): list the PDFs from the
-		// Shared Mailbox API itself (includeAttachments=true). Their ids carry the "s:" prefix so intake_attachment()
-		// knows to download them from the shared mailbox, not the own-mailbox copy.
-		if ( ! $loc ) {
-			$shared = $this->shared_pdf_attachments( (string) $message_id, $address );
-			if ( is_wp_error( $shared ) ) {
-				$att_debug[] = 'shared mailbox attachment list: ' . $shared->get_error_message();
+		if ( is_wp_error( $shared ) || ( ! $pdfs && in_array( $has_flag, array( true, 1, '1', 'true' ), true ) ) ) {
+			$loc = $this->locate_message( (string) $message_id, $details, $att_debug );
+			if ( ! $loc ) {
+				$att_debug[] = 'message copy not found in your own mailbox';
 			} else {
-				$pdfs      = $shared;
-				$att_debug = array();
+				$base = '/accounts/' . rawurlencode( $loc['account'] ) . '/folders/' . rawurlencode( $loc['folder'] ) . '/messages/' . rawurlencode( $loc['id'] );
+				$info = $this->api_request( $base . '/attachmentinfo' );
+				if ( is_wp_error( $info ) ) {
+					$att_debug[] = 'attachment list: ' . $info->get_error_message();
+				} elseif ( 200 !== $info['status'] ) {
+					$att_debug[] = 'attachment list: HTTP ' . $info['status'] . ' ' . substr( preg_replace( '/\s+/', ' ', (string) $info['raw'] ), 0, 100 );
+				} else {
+					foreach ( (array) ( isset( $info['data']['data']['attachments'] ) ? $info['data']['data']['attachments'] : array() ) as $a ) {
+						$name = isset( $a['attachmentName'] ) ? (string) $a['attachmentName'] : '';
+						if ( '' === $name || empty( $a['attachmentId'] ) || 0 !== strcasecmp( substr( $name, -4 ), '.pdf' ) ) {
+							continue;
+						}
+						$pdfs[] = array( 'filename' => $name, 'attachment_id' => (string) $a['attachmentId'], 'size' => isset( $a['attachmentSize'] ) ? (int) $a['attachmentSize'] : 0 );
+					}
+					$att_debug = array();
+				}
 			}
 		}
 		return array(
