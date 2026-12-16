@@ -14239,9 +14239,10 @@ class AJForms_Admin {
 	/**
 	 * Uploads one or more files and shares them with the given customer.
 	 * $files takes a PHP multi-file $_FILES entry (name/type/tmp_name/error/size arrays or scalars).
-	 * Returns the number of files created, or WP_Error when nothing could be uploaded.
+	 * Returns the number of files created, or WP_Error when nothing could be uploaded. $file_ids receives the new
+	 * aj_portal_files IDs.
 	 */
-	public function upload_files_for_portal_customer( $stripe_customer_id, $files, $category = '', $tag = '' ) {
+	public function upload_files_for_portal_customer( $stripe_customer_id, $files, $category = '', $tag = '', &$file_ids = array() ) {
 		global $wpdb;
 
 		$stripe_customer_id = sanitize_text_field( (string) $stripe_customer_id );
@@ -14351,6 +14352,7 @@ class AJForms_Admin {
 				$last_error = __( 'Could not create the file record.', 'ajforms' );
 				continue;
 			}
+			$file_ids[] = $file_id;
 
 			$wpdb->insert(
 				$users_table,

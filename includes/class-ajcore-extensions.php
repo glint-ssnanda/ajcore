@@ -70,6 +70,7 @@
  * 'ajcore_telephony_assignment_scopes' (scopes, customer_id), 'ajcore_telephony_offboarding_candidates' (list, within_days),
  * 'ajcore_telephony_offboarding_guard' (true|WP_Error, case) and 'ajcore_telephony_resource_in_use' (false|reason, resource,
  * assignment, case). AJCore-RA supplies suite leases.
+ * Virtual office onboarding (API 28): 'ajcore_vo_onboarding_send' / '_build' (customer id) let AJCore-RA send and preview that email.
  * Catalog: extensions add their routes to /docs via the 'ajcore_endpoint_catalog' filter.
  *
  * Moving a route out of AJCore: register it in the extension, delete the AJCore

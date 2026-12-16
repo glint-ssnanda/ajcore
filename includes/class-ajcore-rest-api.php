@@ -790,7 +790,7 @@ class AJCore_REST_API {
 			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/summary', 'auth' => 'Admin', 'purpose' => 'Counts for customers, products, subscriptions, ledger, tasks, service requests and sync logs.', 'app' => 'OPS dashboard' ),
 			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/customers', 'auth' => 'Admin', 'purpose' => 'Customer list with portal status and Stripe customer references.', 'app' => 'OPS customers' ),
 			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/customers/{stripe_customer_id}', 'auth' => 'Admin', 'purpose' => 'Single customer profile with subscriptions, ledger, service requests and tasks.', 'app' => 'OPS customer view' ),
-			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/customers/{stripe_customer_id}/email-preview', 'auth' => 'Admin', 'purpose' => 'Renders From/To/Subject and the full HTML body of a customer email (template=welcome|ra_authorization) without sending it, for the confirm-before-send preview.', 'app' => 'OPS customer view' ),
+			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/customers/{stripe_customer_id}/email-preview', 'auth' => 'Admin', 'purpose' => 'Renders From/To/Subject and the full HTML body of a customer email (template=welcome|ra_authorization|vo_onboarding) without sending it, for the confirm-before-send preview.', 'app' => 'OPS customer view' ),
 			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/customers/{stripe_customer_id}/attribution', 'auth' => 'Admin', 'purpose' => 'How this customer found us: referrer, landing page, UTM/click IDs, device and chat visitor id captured on each Checkout Session they started (completed or abandoned).', 'app' => 'OPS customer view' ),
 			array( 'surface' => 'OPS', 'method' => 'POST', 'path' => '/ops/customers/{stripe_customer_id}/subscriptions', 'auth' => 'Admin', 'purpose' => 'Create a Stripe subscription for a customer from a synced recurring price.', 'app' => 'OPS customer view' ),
 			array( 'surface' => 'OPS', 'method' => 'GET', 'path' => '/ops/products', 'auth' => 'Admin', 'purpose' => 'Synced Stripe/product catalog rows for product management.', 'app' => 'OPS catalog' ),
@@ -7759,7 +7759,7 @@ class AJCore_REST_API {
 	public function ops_customer_action( WP_REST_Request $request ) {
 		$stripe_customer_id = sanitize_text_field( (string) $request->get_param( 'stripe_customer_id' ) );
 		$action             = sanitize_key( (string) $request->get_param( 'action' ) );
-		$allowed            = array( 'enable', 'disable', 'archive', 'restore', 'enable_repair', 'reset_password', 'send_welcome', 'send_ra_authorization', 'regenerate_customer_number', 'delete_archived', 'sync_portal_email' );
+		$allowed            = array( 'enable', 'disable', 'archive', 'restore', 'enable_repair', 'reset_password', 'send_welcome', 'send_ra_authorization', 'send_vo_onboarding', 'regenerate_customer_number', 'delete_archived', 'sync_portal_email' );
 
 		if ( ! in_array( $action, $allowed, true ) ) {
 			return new WP_Error( 'invalid_action', 'Invalid action.', array( 'status' => 400 ) );
@@ -7894,6 +7894,15 @@ class AJCore_REST_API {
 				);
 				break;
 
+			case 'send_vo_onboarding':
+				// Like send_ra_authorization: goes to the customer record's own email, no portal login needed.
+				$result = apply_filters(
+					'ajcore_vo_onboarding_send',
+					new WP_Error( 'ajcore_ra_required', 'Virtual office onboarding requires the AJCore-RA plugin.', array( 'status' => 404 ) ),
+					$stripe_customer_id
+				);
+				break;
+
 			case 'delete_archived':
 				if ( 'archived' !== $portal_status ) {
 					return new WP_Error( 'not_archived', 'Customer must be archived before deletion.', array( 'status' => 400 ) );
@@ -7937,6 +7946,12 @@ class AJCore_REST_API {
 				new WP_Error( 'ajcore_ra_required', 'Registered Agent authorization email requires the AJCore-RA plugin.', array( 'status' => 404 ) ),
 				$stripe_customer_id,
 				(string) $request->get_param( 'company' )
+			);
+		} elseif ( 'vo_onboarding' === $template ) {
+			$built = apply_filters(
+				'ajcore_vo_onboarding_build',
+				new WP_Error( 'ajcore_ra_required', 'Virtual office onboarding requires the AJCore-RA plugin.', array( 'status' => 404 ) ),
+				$stripe_customer_id
 			);
 		} elseif ( 'welcome' === $template ) {
 			global $wpdb;
