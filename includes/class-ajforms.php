@@ -2113,19 +2113,24 @@ class AJForms {
 
 		foreach ( (array) $keys as $key ) {
 			if ( isset( $metadata[ $key ] ) && is_scalar( $metadata[ $key ] ) && '' !== (string) $metadata[ $key ] ) {
-				return sanitize_text_field( (string) $metadata[ $key ] );
+				return $this->readable_company_names( sanitize_text_field( (string) $metadata[ $key ] ) );
 			}
 			$value = $this->get_portal_nested_value( $raw, 'metadata.' . $key );
 			if ( '' !== $value ) {
-				return sanitize_text_field( $value );
+				return $this->readable_company_names( sanitize_text_field( $value ) );
 			}
 			$value = $this->get_portal_nested_value( $raw, $key );
 			if ( '' !== $value ) {
-				return sanitize_text_field( $value );
+				return $this->readable_company_names( sanitize_text_field( $value ) );
 			}
 		}
 
 		return '';
+	}
+
+	/** Staff write "A LLC && B LLC" for two companies on one customer; clients see "A LLC and B LLC". */
+	private function readable_company_names( $name ) {
+		return (string) preg_replace( '/\s*(?:&&|&amp;&amp;)\s*/', ' and ', (string) $name );
 	}
 
 	private function format_portal_money( $amount, $currency ) {
