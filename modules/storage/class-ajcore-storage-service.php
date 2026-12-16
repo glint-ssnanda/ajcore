@@ -508,10 +508,12 @@ if ( ! class_exists( 'AJCore_Storage_Service' ) ) {
 				'content_type'  => (string) $content_type,
 				'migrated_at'   => current_time( 'mysql' ),
 			);
-			if ( $existing ) {
-				return false !== $wpdb->update( $table, $data, array( 'attachment_id' => (int) $attachment_id ) );
-			}
-			return false !== $wpdb->insert( $table, $data );
+			$saved = $existing
+				? $wpdb->update( $table, $data, array( 'attachment_id' => (int) $attachment_id ) )
+				: $wpdb->insert( $table, $data );
+			// Again: the lookup above cached "no record", so a later move in the same request (to the customer's folder) failed.
+			self::forget_record( $attachment_id );
+			return false !== $saved;
 		}
 
 		private static function delete_remote_record( $attachment_id ) {
