@@ -3338,19 +3338,22 @@ class AJCore_REST_API {
 			'form_1583_date'        => $date_or_null( $request->get_param( 'form_1583_date' ) ),
 			'form_1583_file_id'     => absint( $request->get_param( 'form_1583_file_id' ) ),
 			'notes'                 => sanitize_textarea_field( (string) ( $request->get_param( 'notes' ) ?? '' ) ),
-			'extra'                 => wp_json_encode( is_array( $extra ) ? $extra : array() ),
 		);
+		if ( is_array( $extra ) ) {
+			$data['extra'] = wp_json_encode( $extra ); // not sent = keep it: extensions store their own data there
+		}
 		if ( ! in_array( $data['form_1583_status'], array( 'none', 'sent', 'received', 'notarized' ), true ) ) {
 			$data['form_1583_status'] = 'none';
 		}
 
-		$existing_id = $pdb->get_var( $pdb->prepare( "SELECT id FROM `{$table}` WHERE customer_id=%s LIMIT 1", $customer_id ) );
-		$saved = $existing_id
-			? $pdb->update( $table, $data, array( 'id' => (int) $existing_id ) )
+		$existing = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$table}` WHERE customer_id=%s LIMIT 1", $customer_id ), ARRAY_A );
+		$saved = $existing
+			? $pdb->update( $table, $data, array( 'id' => (int) $existing['id'] ) )
 			: $pdb->insert( $table, $data );
 		if ( false === $saved ) {
 			return new WP_Error( 'ajcore_profile_save_failed', __( 'Could not save the customer profile.', 'ajforms' ), array( 'status' => 500 ) );
 		}
+		do_action( 'ajcore_customer_profile_saved', $customer_id, $existing ? $existing : array() );
 		return rest_ensure_response( array( 'success' => true, 'profile' => $this->get_customer_profile_row( $customer_id ) ) );
 	}
 
@@ -4642,8 +4645,15 @@ class AJCore_REST_API {
 			// and tags exist so automatic RustFS offload gets the customer/tag path.
 			wp_update_attachment_metadata( $attachment_id, wp_generate_attachment_metadata( $attachment_id, $uploaded_file_path ) );
 		}
+		$this->ops_file_filed( $file_id );
 
 		return rest_ensure_response( $this->ops_get_file_row( $file_id ) );
+	}
+
+	/** Lets an extension act on a file's category, e.g. AJCore-RA's mailbox documents. */
+	private function ops_file_filed( $file_id ) {
+		global $wpdb;
+		do_action( 'ajcore_customer_file_filed', (int) $file_id, $wpdb->get_col( $wpdb->prepare( "SELECT user_email FROM `{$wpdb->prefix}aj_portal_file_users` WHERE file_id = %d AND user_email <> ''", $file_id ) ) );
 	}
 
 	public function update_ops_file( WP_REST_Request $request ) {
@@ -4708,6 +4718,9 @@ class AJCore_REST_API {
 			if ( ! empty( $relocated['failed'][ (int) $file->attachment_id ] ) ) {
 				return new WP_Error( 'storage_relocation_failed', $relocated['failed'][ (int) $file->attachment_id ], array( 'status' => 500 ) );
 			}
+		}
+		if ( null !== $request['category'] ) {
+			$this->ops_file_filed( $file_id );
 		}
 
 		return rest_ensure_response( $this->ops_get_file_row( $file_id ) );
@@ -7489,11 +7502,14 @@ class AJCore_REST_API {
 		}
 		$profile_table = $this->portal_table( 'aj_portal_customer_profiles' );
 		if ( $this->ensure_customer_profiles_table( $pdb, $profile_table ) ) {
-			$profile_id = $pdb->get_var( $pdb->prepare( "SELECT id FROM `{$profile_table}` WHERE customer_id=%s LIMIT 1", $stripe_customer_id ) );
-			if ( $profile_id ) {
-				$pdb->update( $profile_table, array( 'pmb_number' => $pmb_number, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => absint( $profile_id ) ), array( '%s', '%s' ), array( '%d' ) );
+			$profile_row = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$profile_table}` WHERE customer_id=%s LIMIT 1", $stripe_customer_id ), ARRAY_A );
+			if ( $profile_row ) {
+				$pdb->update( $profile_table, array( 'pmb_number' => $pmb_number, 'updated_at' => current_time( 'mysql' ) ), array( 'id' => absint( $profile_row['id'] ) ), array( '%s', '%s' ), array( '%d' ) );
 			} elseif ( '' !== $pmb_number ) {
 				$pdb->insert( $profile_table, array( 'customer_id' => $stripe_customer_id, 'pmb_number' => $pmb_number, 'created_at' => current_time( 'mysql' ), 'updated_at' => current_time( 'mysql' ) ), array( '%s', '%s', '%s', '%s' ) );
+			}
+			if ( $pmb_number !== (string) ( $profile_row['pmb_number'] ?? '' ) ) {
+				do_action( 'ajcore_customer_profile_saved', $stripe_customer_id, $profile_row ? $profile_row : array() );
 			}
 		}
 

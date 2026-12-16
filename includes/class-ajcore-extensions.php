@@ -71,6 +71,8 @@
  * 'ajcore_telephony_offboarding_guard' (true|WP_Error, case) and 'ajcore_telephony_resource_in_use' (false|reason, resource,
  * assignment, case). AJCore-RA supplies suite leases.
  * Virtual office onboarding (API 28): 'ajcore_vo_onboarding_send' / '_build' (customer id) let AJCore-RA send and preview that email.
+ * Mailbox record (API 28): 'ajcore_customer_profile_saved' (customer id, row before the save) and 'ajcore_customer_file_filed' (file id,
+ * emails) run after a Mailbox / VO Profile is saved and after a customer file is added or gets its category.
  * Catalog: extensions add their routes to /docs via the 'ajcore_endpoint_catalog' filter.
  *
  * Moving a route out of AJCore: register it in the extension, delete the AJCore

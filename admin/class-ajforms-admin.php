@@ -14376,6 +14376,7 @@ class AJForms_Admin {
 					$last_error = (string) $relocated['failed'][ (int) $attachment_id ];
 				}
 			}
+			do_action( 'ajcore_customer_file_filed', $file_id, array( $email ) );
 			$created++;
 		}
 
@@ -14545,11 +14546,12 @@ class AJForms_Admin {
 				'form_1583_file_id'     => absint( $_POST['vo_form_1583_file_id'] ?? 0 ),
 				'notes'                 => sanitize_textarea_field( wp_unslash( $_POST['vo_notes'] ?? '' ) ),
 			);
-			$existing_id = $pdb->get_var( $pdb->prepare( "SELECT id FROM `{$table}` WHERE customer_id=%s LIMIT 1", $stripe_customer_id ) );
-			$saved = $existing_id ? $pdb->update( $table, $data, array( 'id' => (int) $existing_id ) ) : $pdb->insert( $table, $data );
+			$existing = $pdb->get_row( $pdb->prepare( "SELECT * FROM `{$table}` WHERE customer_id=%s LIMIT 1", $stripe_customer_id ), ARRAY_A );
+			$saved = $existing ? $pdb->update( $table, $data, array( 'id' => (int) $existing['id'] ) ) : $pdb->insert( $table, $data );
 			if ( false === $saved ) {
 				$redirect_args['portal-error'] = rawurlencode( __( 'Could not save the mailbox profile.', 'ajforms' ) );
 			} else {
+				do_action( 'ajcore_customer_profile_saved', $stripe_customer_id, $existing ? $existing : array() );
 				$redirect_args['portal-updated'] = 1;
 			}
 			wp_safe_redirect( add_query_arg( $redirect_args, admin_url( 'admin.php' ) ) );
