@@ -3,7 +3,7 @@
  * Plugin Name:       AJ Core
  * Plugin URI:        https://github.com/ssnanda/ajcore
  * Description:       A modular WordPress business toolkit for forms, payments, portals, auth, CRM, and automations.
- * Version: 0.11.117
+ * Version: 0.11.118
  * Author:            IT Spector LLC
  * Author URI:        https://itspector.com
  * Update URI:        false
@@ -18,7 +18,7 @@ if ( ! defined( 'WPINC' ) ) {
 }
 
 if ( ! defined( 'AJCORE_VERSION' ) ) {
-	define( 'AJCORE_VERSION', '0.11.117' );
+	define( 'AJCORE_VERSION', '0.11.118' );
 }
 
 if ( ! defined( 'AJCORE_PLUGIN_DIR' ) ) {
@@ -3181,3 +3181,4 @@ add_action( 'plugins_loaded', 'ajcore_boot_mail_features', 20 );
 require_once AJCORE_PLUGIN_DIR . 'modules/reviews/bootstrap.php';
 require_once AJCORE_PLUGIN_DIR . 'modules/telephony/bootstrap.php';
 require_once AJCORE_PLUGIN_DIR . 'modules/finance/bootstrap.php';
+require_once AJCORE_PLUGIN_DIR . 'modules/insurance/bootstrap.php';

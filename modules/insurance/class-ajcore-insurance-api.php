@@ -1,0 +1,476 @@
+<?php
+/**
+ * Insurance REST API under /ops/insurance (AJOps calls it through its /api/insurance proxy). No wp-admin screens.
+ * The public upload page is AJCore_Insurance_Links (?ajins=<token>).
+ */
+
+if ( ! defined( 'WPINC' ) ) {
+	die;
+}
+
+class AJCore_Insurance_API {
+
+	public static function init() {
+		add_action( 'rest_api_init', array( __CLASS__, 'routes' ) );
+		add_filter( 'ajcore_ops_modules', array( __CLASS__, 'ops_modules' ) );
+		add_filter( 'ajcore_ops_sections', array( __CLASS__, 'ops_sections' ) );
+		add_filter( 'ajcore_ops_route_sections', array( __CLASS__, 'ops_route_sections' ) );
+		add_filter( 'ajcore_ops_counts', array( __CLASS__, 'ops_counts' ) );
+		add_filter( 'ajcore_endpoint_catalog', array( __CLASS__, 'catalog' ) );
+	}
+
+	public static function ops_modules( $m ) {
+		$m = (array) $m;
+		if ( AJCore_Insurance_Store::enabled() ) {
+			$m[] = 'insurance';
+		}
+		return $m;
+	}
+
+	public static function ops_sections( $s ) {
+		$s              = (array) $s;
+		$s['insurance'] = 'Insurance';
+		return $s;
+	}
+
+	public static function ops_route_sections( $m ) {
+		$m              = (array) $m;
+		$m['insurance'] = 'insurance';
+		return $m;
+	}
+
+	/** Badge: uploads waiting for review. */
+	public static function ops_counts( $counts ) {
+		if ( ! AJCore_Insurance_Store::enabled() ) {
+			return $counts;
+		}
+		try {
+			AJCore_Insurance_Store::ensure_schema();
+			$n = self::pending_count();
+			$counts['insurance'] = array( 'value' => $n, 'label' => 'Insurance uploads to review', 'alert' => $n > 0 );
+		} catch ( \Throwable $e ) {
+			// Counts are optional.
+		}
+		return $counts;
+	}
+
+	private static function pending_count() {
+		$db = AJCore_Insurance_Store::db();
+		return (int) $db->get_var( 'SELECT COUNT(*) FROM `' . AJCore_Insurance_Store::t( 'documents' ) . "` WHERE deleted_at IS NULL AND parse_status = 'pending'" ); // phpcs:ignore WordPress.DB.PreparedSQL
+	}
+
+	public static function catalog( $c ) {
+		$add = array(
+			array( 'GET', '/ops/insurance/status', 'Settings, policy types, mail profiles, uploads waiting, and why the tenant / owner lists are empty if they are.' ),
+			array( 'POST', '/ops/insurance/settings', 'Save Insurance settings (enabled, expiring window, renters requirements, link site and email texts, our owners).' ),
+			array( 'GET', '/ops/insurance/board', 'group=renters|owners|ours: one row per tenant, owner or our property with its current policy, status (active, expiring, expired, missing, ...) and upload-link state.' ),
+			array( 'GET', '/ops/insurance/parties', 'Tenants, owners and properties from the Rentec copy (for pickers).' ),
+			array( 'GET', '/ops/insurance/policies/{id}', 'One policy with its documents and history.' ),
+			array( 'POST', '/ops/insurance/policies', 'Create a policy, or update one with id. Optional document_ids[] are filed on it.' ),
+			array( 'POST', '/ops/insurance/policies/{id}/delete', 'Delete a policy (soft); its documents go back to Uploads.' ),
+			array( 'GET', '/ops/insurance/documents', 'status=pending (default) | all; party_key=: uploaded documents.' ),
+			array( 'POST', '/ops/insurance/documents', 'Upload a document (multipart: file, policy_id or grp + party_key).' ),
+			array( 'GET', '/ops/insurance/documents/{id}/file', 'The document file (download=1 to save).' ),
+			array( 'POST', '/ops/insurance/documents/{id}', 'File a document on a policy (policy_id), mark it not a policy (status=not_policy), back to pending, or delete (delete=1).' ),
+			array( 'GET', '/ops/insurance/links/preview', 'party_key=: the upload-link email as it will be sent (to, subject, body).' ),
+			array( 'POST', '/ops/insurance/links/send', 'Email the upload link: party_key, to[], subject, body.' ),
+		);
+		foreach ( $add as $a ) {
+			$c[] = array( 'surface' => 'OPS', 'method' => $a[0], 'path' => $a[1], 'auth' => 'Admin', 'purpose' => $a[2], 'app' => 'OPS insurance' );
+		}
+		return $c;
+	}
+
+	public static function routes() {
+		$ns  = AJCore_Extensions::rest_namespace();
+		$ops = array( 'AJCore_Extensions', 'can_manage_ops' );
+		$r   = static function ( $path, $method, $cb ) use ( $ns, $ops ) {
+			register_rest_route( $ns, '/ops/insurance' . $path, array( 'methods' => $method, 'callback' => array( __CLASS__, $cb ), 'permission_callback' => $ops ) );
+		};
+		$r( '/status', 'GET', 'status' );
+		$r( '/settings', 'POST', 'save_settings' );
+		$r( '/board', 'GET', 'board' );
+		$r( '/parties', 'GET', 'parties' );
+		$r( '/policies/(?P<id>\d+)', 'GET', 'policy_get' );
+		$r( '/policies', 'POST', 'policy_save' );
+		$r( '/policies/(?P<id>\d+)/delete', 'POST', 'policy_delete' );
+		$r( '/documents', 'GET', 'documents' );
+		$r( '/documents', 'POST', 'document_upload' );
+		$r( '/documents/(?P<id>\d+)/file', 'GET', 'document_file' );
+		$r( '/documents/(?P<id>\d+)', 'POST', 'document_update' );
+		$r( '/links/preview', 'GET', 'link_preview' );
+		$r( '/links/send', 'POST', 'link_send' );
+	}
+
+	private static function body( WP_REST_Request $req ) {
+		$b = $req->get_json_params();
+		return is_array( $b ) ? $b : (array) $req->get_body_params();
+	}
+
+	/** Every call but status/settings needs the module on. */
+	private static function off() {
+		return AJCore_Insurance_Store::enabled() ? null : new WP_Error( 'ajcore_insurance_off', 'Insurance is turned off (AJOps → Settings → Insurance).', array( 'status' => 409 ) );
+	}
+
+	// ── status / settings ───────────────────────────────────────────────────────
+
+	public static function status() {
+		AJCore_Insurance_Store::ensure_schema();
+		$p = AJCore_Insurance_Store::parties();
+		return rest_ensure_response( array(
+			'settings'      => AJCore_Insurance_Store::settings(),
+			'types'         => AJCore_Insurance_Store::TYPES,
+			'mail_profiles' => AJCore_Insurance_Store::mail_profiles(),
+			'pending'       => self::pending_count(),
+			'owners'        => array_map( static function ( $o ) {
+				return array( 'key' => (string) $o['key'], 'name' => (string) $o['name'], 'properties' => count( (array) ( $o['properties'] ?? array() ) ) );
+			}, $p['owners'] ),
+			'parties_note'  => $p['note'],
+			'site'          => AJCore_Insurance_Store::site(),
+		) );
+	}
+
+	public static function save_settings( WP_REST_Request $req ) {
+		AJCore_Insurance_Store::ensure_schema();
+		return rest_ensure_response( array( 'settings' => AJCore_Insurance_Store::save_settings( self::body( $req ) ) ) );
+	}
+
+	public static function parties() {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		return rest_ensure_response( AJCore_Insurance_Store::parties() );
+	}
+
+	// ── board ───────────────────────────────────────────────────────────────────
+
+	/**
+	 * One row per tenant (renters), owner (owners) or our property (ours), each with the best policy on file: the
+	 * live one expiring last, else the most recent. Ours also lists policies not tied to one of our properties (company
+	 * policies). status: the policy's status, or "missing" when there is none.
+	 */
+	public static function board( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$grp      = in_array( $req->get_param( 'group' ), AJCore_Insurance_Store::GROUPS, true ) ? (string) $req->get_param( 'group' ) : 'renters';
+		$s        = AJCore_Insurance_Store::settings();
+		$p        = AJCore_Insurance_Store::parties();
+		$policies = AJCore_Insurance_Store::policies( $grp );
+		$links    = AJCore_Insurance_Links::all();
+		$pending  = array();
+		$db       = AJCore_Insurance_Store::db();
+		foreach ( (array) $db->get_results( 'SELECT party_key, property_key, COUNT(*) AS n FROM `' . AJCore_Insurance_Store::t( 'documents' ) . "` WHERE deleted_at IS NULL AND parse_status = 'pending' GROUP BY party_key, property_key", ARRAY_A ) as $d ) { // phpcs:ignore WordPress.DB.PreparedSQL
+			$k             = '' !== $d['party_key'] ? $d['party_key'] : 'p:' . $d['property_key'];
+			$pending[ $k ] = ( $pending[ $k ] ?? 0 ) + (int) $d['n'];
+		}
+		$rank = array( 'active' => 0, 'expiring' => 1, 'no_date' => 2, 'expired' => 3, 'cancelled' => 4 );
+		$best = static function ( array $list ) use ( $rank ) {
+			usort( $list, static function ( $a, $b ) use ( $rank ) {
+				$ra = $rank[ $a['status'] ] ?? 9;
+				$rb = $rank[ $b['status'] ] ?? 9;
+				return $ra !== $rb ? $ra - $rb : strcmp( (string) $b['expiry_date'], (string) $a['expiry_date'] );
+			} );
+			return $list ? $list[0] : null;
+		};
+		$by = static function ( $field ) use ( $policies ) {
+			$out = array();
+			foreach ( $policies as $pol ) {
+				if ( '' !== (string) $pol[ $field ] ) {
+					$out[ $pol[ $field ] ][] = $pol;
+				}
+			}
+			return $out;
+		};
+		$row = static function ( $key, $name, $email, $prop_key, $prop_label, $kind, array $list ) use ( $best, $links, $pending ) {
+			$pol = $best( $list );
+			return array(
+				'key'            => $key,
+				'name'           => $name,
+				'email'          => $email,
+				'property_key'   => $prop_key,
+				'property_label' => $prop_label,
+				'kind'           => $kind,
+				'policy'         => $pol,
+				'policy_count'   => count( $list ),
+				'status'         => $pol ? $pol['status'] : 'missing',
+				'link'           => '' !== $key && isset( $links[ $key ] ) ? $links[ $key ] : null,
+				'pending'        => (int) ( $pending[ '' !== $key ? $key : 'p:' . $prop_key ] ?? 0 ),
+			);
+		};
+		$rows = array();
+		$used = array();
+		if ( 'renters' === $grp ) {
+			$by_party = $by( 'party_key' );
+			foreach ( $p['tenants'] as $t ) {
+				$rows[]                       = $row( (string) $t['key'], (string) $t['name'], (string) $t['email'], (string) $t['property_key'], (string) $t['property_label'], (string) ( $t['kind'] ?? '' ), $by_party[ $t['key'] ] ?? array() );
+				$used[ (string) $t['key'] ] = true;
+			}
+		} elseif ( 'owners' === $grp ) {
+			$by_party = $by( 'party_key' );
+			foreach ( $p['owners'] as $o ) {
+				if ( in_array( (string) $o['key'], $s['our_owners'], true ) ) {
+					continue;
+				}
+				$labels                     = array_map( static function ( $x ) {
+					return (string) $x['label'];
+				}, (array) ( $o['properties'] ?? array() ) );
+				$rows[]                     = $row( (string) $o['key'], (string) $o['name'], (string) $o['email'], '', implode( '; ', $labels ), count( $labels ) . ' ' . ( 1 === count( $labels ) ? 'property' : 'properties' ), $by_party[ $o['key'] ] ?? array() );
+				$used[ (string) $o['key'] ] = true;
+			}
+		} else {
+			// Ours: every property whose owner is marked as us, one row each (policies matched by property).
+			$by_prop = $by( 'property_key' );
+			foreach ( $p['properties'] as $prop ) {
+				if ( ! in_array( (string) ( $prop['owner_key'] ?? '' ), $s['our_owners'], true ) ) {
+					continue;
+				}
+				$rows[]                          = $row( '', '', '', (string) $prop['key'], (string) $prop['label'], 'property', $by_prop[ $prop['key'] ] ?? array() );
+				$used[ 'p:' . $prop['key'] ] = true;
+			}
+		}
+		// Policies whose tenant, owner or property is not in the list (moved out, company policies, no Rentec): one row each.
+		foreach ( $policies as $pol ) {
+			$k = 'ours' === $grp ? 'p:' . $pol['property_key'] : (string) $pol['party_key'];
+			if ( ( 'ours' === $grp && '' === (string) $pol['property_key'] ) || '' === $k || ! isset( $used[ $k ] ) ) {
+				$rows[] = array_merge( $row( (string) $pol['party_key'], (string) $pol['party_name'], '', (string) $pol['property_key'], (string) $pol['property_label'], 'other', array( $pol ) ), array( 'detached' => true ) );
+			}
+		}
+		$counts = array( 'missing' => 0, 'expiring' => 0, 'expired' => 0, 'active' => 0, 'pending' => 0 );
+		foreach ( $rows as $r ) {
+			if ( isset( $counts[ $r['status'] ] ) ) {
+				$counts[ $r['status'] ]++;
+			}
+			$counts['pending'] += $r['pending'] > 0 ? 1 : 0;
+		}
+		return rest_ensure_response( array(
+			'group'        => $grp,
+			'rows'         => $rows,
+			'counts'       => $counts,
+			'parties_note' => $p['note'],
+			'link_days'    => (int) $s['link_days'],
+		) );
+	}
+
+	// ── policies ────────────────────────────────────────────────────────────────
+
+	public static function policy_get( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		$pol = AJCore_Insurance_Store::policy( (int) $req['id'] );
+		if ( ! $pol ) {
+			return new WP_Error( 'ajcore_insurance_policy', 'Policy not found.', array( 'status' => 404 ) );
+		}
+		$db   = AJCore_Insurance_Store::db();
+		$docs = (array) $db->get_results( $db->prepare( 'SELECT * FROM `' . AJCore_Insurance_Store::t( 'documents' ) . '` WHERE policy_id = %d AND deleted_at IS NULL ORDER BY id DESC', (int) $pol['id'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$hist = (array) $db->get_results( $db->prepare( 'SELECT action, detail, user_login, created_at FROM `' . AJCore_Insurance_Store::t( 'changes' ) . '` WHERE policy_id = %d ORDER BY id DESC LIMIT 50', (int) $pol['id'] ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return rest_ensure_response( array(
+			'policy'    => AJCore_Insurance_Store::policy_out( $pol ),
+			'documents' => array_map( array( 'AJCore_Insurance_Store', 'document_out' ), $docs ),
+			'history'   => $hist,
+		) );
+	}
+
+	public static function policy_save( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$b   = self::body( $req );
+		$id  = (int) ( $b['id'] ?? 0 );
+		$out = AJCore_Insurance_Store::save_policy( $b, $id );
+		if ( is_wp_error( $out ) ) {
+			return $out;
+		}
+		// Documents filed on it (from Uploads): they take the policy's party and property.
+		foreach ( array_map( 'intval', (array) ( $b['document_ids'] ?? array() ) ) as $doc_id ) {
+			self::file_document( $doc_id, $out );
+		}
+		return rest_ensure_response( array( 'policy' => $out ) );
+	}
+
+	public static function policy_delete( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		$id = (int) $req['id'];
+		if ( ! AJCore_Insurance_Store::policy( $id ) ) {
+			return new WP_Error( 'ajcore_insurance_policy', 'Policy not found.', array( 'status' => 404 ) );
+		}
+		$db = AJCore_Insurance_Store::db();
+		$db->update( AJCore_Insurance_Store::t( 'policies' ), array( 'deleted_at' => AJCore_Insurance_Store::now() ), array( 'id' => $id ) );
+		$db->update( AJCore_Insurance_Store::t( 'documents' ), array( 'policy_id' => 0, 'parse_status' => 'pending', 'reviewed_at' => null ), array( 'policy_id' => $id ) );
+		AJCore_Insurance_Store::log( 'policy_delete', $id );
+		return rest_ensure_response( array( 'deleted' => true ) );
+	}
+
+	private static function file_document( $doc_id, array $policy ) {
+		if ( ! AJCore_Insurance_Store::document( $doc_id ) ) {
+			return;
+		}
+		AJCore_Insurance_Store::db()->update( AJCore_Insurance_Store::t( 'documents' ), array(
+			'policy_id'      => (int) $policy['id'],
+			'grp'            => (string) $policy['grp'],
+			'party_key'      => (string) $policy['party_key'],
+			'party_name'     => mb_substr( (string) $policy['party_name'], 0, 191 ),
+			'property_key'   => (string) $policy['property_key'],
+			'property_label' => mb_substr( (string) $policy['property_label'], 0, 255 ),
+			'parse_status'   => 'done',
+			'reviewed_at'    => AJCore_Insurance_Store::now(),
+			'reviewed_by'    => AJCore_Insurance_Store::user_login(),
+		), array( 'id' => (int) $doc_id ) );
+		AJCore_Insurance_Store::log( 'document_filed', (int) $policy['id'], (int) $doc_id );
+	}
+
+	// ── documents ───────────────────────────────────────────────────────────────
+
+	public static function documents( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$db    = AJCore_Insurance_Store::db();
+		$where = 'deleted_at IS NULL';
+		if ( 'all' !== $req->get_param( 'status' ) ) {
+			$where .= " AND parse_status = 'pending'";
+		}
+		$party = (string) $req->get_param( 'party_key' );
+		if ( '' !== $party ) {
+			$where .= $db->prepare( ' AND party_key = %s', $party );
+		}
+		$rows = (array) $db->get_results( 'SELECT * FROM `' . AJCore_Insurance_Store::t( 'documents' ) . "` WHERE {$where} ORDER BY id DESC LIMIT 500", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return rest_ensure_response( array( 'documents' => array_map( array( 'AJCore_Insurance_Store', 'document_out' ), $rows ) ) );
+	}
+
+	/** Staff upload: multipart file (one), plus policy_id, or grp + party_key / property_key for Uploads. */
+	public static function document_upload( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$files = $req->get_file_params();
+		$f     = $files['file'] ?? null;
+		if ( ! is_array( $f ) || UPLOAD_ERR_OK !== (int) ( $f['error'] ?? UPLOAD_ERR_NO_FILE ) || ! is_uploaded_file( (string) $f['tmp_name'] ) ) {
+			return new WP_Error( 'ajcore_insurance_file', 'Choose a file.', array( 'status' => 400 ) );
+		}
+		if ( (int) $f['size'] > AJCore_Insurance_Links::MAX_BYTES ) {
+			return new WP_Error( 'ajcore_insurance_file', 'The file is too large (15 MB maximum).', array( 'status' => 400 ) );
+		}
+		$name  = sanitize_file_name( (string) $f['name'] );
+		$check = wp_check_filetype_and_ext( (string) $f['tmp_name'], $name, AJCore_Insurance_Store::file_types() );
+		if ( empty( $check['type'] ) || empty( $check['ext'] ) ) {
+			return new WP_Error( 'ajcore_insurance_file', 'Only PDFs and photos are accepted.', array( 'status' => 400 ) );
+		}
+		$meta = array( 'source' => 'staff' );
+		$pid  = (int) $req->get_param( 'policy_id' );
+		if ( $pid ) {
+			$pol = AJCore_Insurance_Store::policy( $pid );
+			if ( ! $pol ) {
+				return new WP_Error( 'ajcore_insurance_policy', 'Policy not found.', array( 'status' => 404 ) );
+			}
+			$meta = array_merge( $meta, array_intersect_key( $pol, array_flip( array( 'grp', 'party_key', 'party_name', 'property_key', 'property_label' ) ) ), array( 'policy_id' => $pid ) );
+		} else {
+			$key   = (string) $req->get_param( 'party_key' );
+			$party = '' !== $key ? AJCore_Insurance_Store::party( $key ) : null;
+			$meta['grp'] = in_array( $req->get_param( 'grp' ), AJCore_Insurance_Store::GROUPS, true ) ? (string) $req->get_param( 'grp' ) : ( $party ? $party['grp'] : '' );
+			if ( $party ) {
+				$meta = array_merge( $meta, array( 'party_key' => $key, 'party_name' => $party['name'], 'property_key' => $party['property_key'], 'property_label' => $party['property_label'] ) );
+			}
+		}
+		$id = AJCore_Insurance_Store::add_document( array( 'name' => $name, 'tmp' => (string) $f['tmp_name'], 'size' => (int) $f['size'], 'type' => $check['type'], 'ext' => $check['ext'] ), $meta );
+		if ( is_wp_error( $id ) ) {
+			return $id;
+		}
+		if ( $pid ) { // a file already stored elsewhere (same contents) is filed on this policy too
+			$doc = AJCore_Insurance_Store::document( $id );
+			if ( $doc && (int) $doc['policy_id'] !== $pid ) {
+				self::file_document( $id, AJCore_Insurance_Store::policy_out( AJCore_Insurance_Store::policy( $pid ) ) );
+			}
+		}
+		return rest_ensure_response( array( 'document' => AJCore_Insurance_Store::document_out( AJCore_Insurance_Store::document( $id ) ) ) );
+	}
+
+	/** Streams the file. Only the site that stored it can (it is the Master for upload links). */
+	public static function document_file( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		$doc = AJCore_Insurance_Store::document( (int) $req['id'] );
+		if ( ! $doc ) {
+			return new WP_Error( 'ajcore_insurance_document', 'Document not found.', array( 'status' => 404 ) );
+		}
+		$path = AJCore_Insurance_Store::document_path( $doc );
+		if ( '' === $path ) {
+			return new WP_Error( 'ajcore_insurance_document', 'The file is stored on ' . $doc['owner_site'] . '.', array( 'status' => 409 ) );
+		}
+		$name = rawurlencode( (string) $doc['filename'] );
+		nocache_headers();
+		header( 'Content-Type: ' . ( '' !== (string) $doc['mime'] ? $doc['mime'] : 'application/octet-stream' ) );
+		header( 'Content-Length: ' . filesize( $path ) );
+		header( 'Content-Disposition: ' . ( $req->get_param( 'download' ) ? 'attachment' : 'inline' ) . "; filename*=UTF-8''" . $name );
+		header( 'X-Content-Type-Options: nosniff' );
+		readfile( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		exit;
+	}
+
+	public static function document_update( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		$id  = (int) $req['id'];
+		$doc = AJCore_Insurance_Store::document( $id );
+		if ( ! $doc ) {
+			return new WP_Error( 'ajcore_insurance_document', 'Document not found.', array( 'status' => 404 ) );
+		}
+		$b  = self::body( $req );
+		$db = AJCore_Insurance_Store::db();
+		$t  = AJCore_Insurance_Store::t( 'documents' );
+		if ( ! empty( $b['delete'] ) ) {
+			// The row stays (soft delete); the file is kept too, so a mistake can be undone by hand.
+			$db->update( $t, array( 'deleted_at' => AJCore_Insurance_Store::now() ), array( 'id' => $id ) );
+			AJCore_Insurance_Store::log( 'document_delete', (int) $doc['policy_id'], $id );
+		} elseif ( ! empty( $b['policy_id'] ) ) {
+			$pol = AJCore_Insurance_Store::policy( (int) $b['policy_id'] );
+			if ( ! $pol ) {
+				return new WP_Error( 'ajcore_insurance_policy', 'Policy not found.', array( 'status' => 404 ) );
+			}
+			self::file_document( $id, AJCore_Insurance_Store::policy_out( $pol ) );
+		} elseif ( isset( $b['status'] ) && in_array( $b['status'], array( 'pending', 'not_policy' ), true ) ) {
+			$db->update( $t, array(
+				'parse_status' => (string) $b['status'],
+				'policy_id'    => 0,
+				'reviewed_at'  => 'pending' === $b['status'] ? null : AJCore_Insurance_Store::now(),
+				'reviewed_by'  => 'pending' === $b['status'] ? '' : AJCore_Insurance_Store::user_login(),
+			), array( 'id' => $id ) );
+			AJCore_Insurance_Store::log( 'document_' . $b['status'], (int) $doc['policy_id'], $id );
+		} else {
+			return new WP_Error( 'ajcore_insurance_document', 'Nothing to change.', array( 'status' => 400 ) );
+		}
+		$doc = $db->get_row( $db->prepare( "SELECT * FROM `{$t}` WHERE id = %d", $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
+		return rest_ensure_response( array( 'document' => AJCore_Insurance_Store::document_out( $doc ) ) );
+	}
+
+	// ── links ───────────────────────────────────────────────────────────────────
+
+	public static function link_preview( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$out = AJCore_Insurance_Links::preview( (string) $req->get_param( 'party_key' ) );
+		return is_wp_error( $out ) ? $out : rest_ensure_response( $out );
+	}
+
+	public static function link_send( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$b   = self::body( $req );
+		$to  = is_array( $b['to'] ?? null ) ? $b['to'] : preg_split( '/[;, ]+/', (string) ( $b['to'] ?? '' ) );
+		$out = AJCore_Insurance_Links::send( (string) ( $b['party_key'] ?? '' ), (array) $to, (string) ( $b['subject'] ?? '' ), (string) ( $b['body'] ?? '' ) );
+		return is_wp_error( $out ) ? $out : rest_ensure_response( array( 'link' => $out ) );
+	}
+}
