@@ -3696,6 +3696,8 @@ class AJCore_REST_API {
 		if ( ! $row ) {
 			return new WP_Error( 'not_found', __( 'Email not found.', 'ajforms' ), array( 'status' => 404 ) );
 		}
+		// Without its open-tracking pixel, or staff reading the copy here would count as the recipient opening it.
+		$row['message'] = preg_replace( '#<img\b[^>]*email-log/track/[^>]*>#i', '', (string) $row['message'] );
 		return rest_ensure_response( array( 'email' => $row ) );
 	}
 
