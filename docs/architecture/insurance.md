@@ -1,6 +1,6 @@
 # Insurance: requirements and plan
 
-Status: I001 and I002 (items 1–8) code complete 2026-12-17, untested. Upload links use intlord.com (user, 2026-12-17).
+Status: I001 and I002 (items 1–8) code complete 2026-12-17, untested. Upload-link domain follows the property owner (user, 2026-12-17): set per owner in Settings → Insurance, e.g. MANSA SINGH LLC → intlord.com, everyone else the default (nandaandcompany.com). Domains are settings, never code.
 
 ## Scope
 
@@ -99,7 +99,7 @@ Later
 
 ## Open decisions
 
-1. ~~Upload-link domain~~: decided 2026-12-17, intlord.com (relayed to the Master, which stores the files).
+1. ~~Upload-link domain~~: decided 2026-12-17, per property owner (a tenant gets their unit owner's site), set in Settings; relayed to the Master, which stores the files. Each domain must run AJCore with the shared DB.
 2. **Renters requirements.** The minimum liability to flag (for example $100,000), and whether "interested party: <company>" is required.
    Until set, nothing is flagged.
 3. **Owners.** Whether owners must list our company as additional insured, and whether owner policies are tracked for every managed

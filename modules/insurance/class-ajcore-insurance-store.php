@@ -80,7 +80,8 @@ class AJCore_Insurance_Store {
 			'expiring_days'    => 30,
 			'min_liability'    => 0,     // renters: flag a policy below this liability limit; 0 = not checked
 			'require_interest' => false, // renters: flag a policy that does not list us as interested party
-			'link_site'        => 'https://intlord.com/', // upload links read this domain; it relays to the Master
+			'link_site'        => '',      // default domain of upload links (it relays to the Master); '' = this site
+			'link_sites'       => array(), // owner key => domain: tenants of that owner's properties, and the owner, get links on it
 			'link_days'        => 60,    // a link works this long after the last email
 			'from_email'       => 'insurance@intlord.com',
 			'from_name'        => 'Insurance',
@@ -98,6 +99,7 @@ class AJCore_Insurance_Store {
 		$s = get_option( self::OPTION, array() );
 		$s = wp_parse_args( is_array( $s ) ? $s : array(), self::defaults() );
 		$s['our_owners'] = array_values( array_filter( array_map( 'strval', (array) $s['our_owners'] ) ) );
+		$s['link_sites'] = is_array( $s['link_sites'] ) ? $s['link_sites'] : array();
 		return $s;
 	}
 
@@ -135,6 +137,16 @@ class AJCore_Insurance_Store {
 			if ( array_key_exists( $k, $in ) ) {
 				$cur[ $k ] = sanitize_textarea_field( (string) $in[ $k ] );
 			}
+		}
+		if ( isset( $in['link_sites'] ) && is_array( $in['link_sites'] ) ) {
+			$sites = array();
+			foreach ( $in['link_sites'] as $owner => $url ) {
+				$url = esc_url_raw( trim( (string) $url ) );
+				if ( preg_match( '/^owner:[\w-]+:\d+$/', (string) $owner ) && '' !== $url ) {
+					$sites[ (string) $owner ] = trailingslashit( $url );
+				}
+			}
+			$cur['link_sites'] = $sites;
 		}
 		if ( isset( $in['our_owners'] ) && is_array( $in['our_owners'] ) ) {
 			$cur['our_owners'] = array_values( array_unique( array_filter( array_map( static function ( $k ) {
@@ -305,7 +317,7 @@ class AJCore_Insurance_Store {
 
 	/**
 	 * Tenants, owners and properties, from AJCore-RA's local Rentec copy (never a live Rentec call):
-	 *   tenants:    [ key, name, email, property_key, property_label, kind (residential|commercial) ]
+	 *   tenants:    [ key, name, email, property_key, property_label, kind (residential|commercial), owner_key ]
 	 *   owners:     [ key, name, email, properties: [ [ key, label ] ] ]
 	 *   properties: [ key, label, owner_key ]
 	 *   note:       why the lists are empty ('' when loaded)
@@ -328,7 +340,7 @@ class AJCore_Insurance_Store {
 		$p = self::parties();
 		foreach ( $p['tenants'] as $t ) {
 			if ( (string) $t['key'] === $key ) {
-				return array( 'grp' => 'renters', 'key' => $key, 'name' => (string) $t['name'], 'email' => (string) $t['email'], 'property_key' => (string) $t['property_key'], 'property_label' => (string) $t['property_label'] );
+				return array( 'grp' => 'renters', 'key' => $key, 'name' => (string) $t['name'], 'email' => (string) $t['email'], 'property_key' => (string) $t['property_key'], 'property_label' => (string) $t['property_label'], 'owner_key' => (string) ( $t['owner_key'] ?? '' ) );
 			}
 		}
 		foreach ( $p['owners'] as $o ) {
@@ -337,6 +349,7 @@ class AJCore_Insurance_Store {
 				return array(
 					'grp'            => 'owners',
 					'key'            => $key,
+					'owner_key'      => $key,
 					'name'           => (string) $o['name'],
 					'email'          => (string) $o['email'],
 					'property_key'   => 1 === count( $props ) ? (string) $props[0]['key'] : '',

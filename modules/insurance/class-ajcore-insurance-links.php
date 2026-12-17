@@ -2,7 +2,8 @@
 /**
  * Insurance upload links: one private, no-login link per tenant or owner, emailed by staff from AJOps.
  *
- *  - The link reads the "link site" domain (default https://intlord.com/), ?ajins=<token>. That site relays the request to
+ *  - The link reads the domain set for the property owner in Settings → Insurance (a tenant: the owner of their unit), else
+ *    the default link site, else this site; ?ajins=<token>. Domains are settings, never code. That site relays the request to
  *    the Master through AJCore_Page_Relay, and the Master shows the page and stores the files, so AJOps (which talks to
  *    the Master) can open them. On a site without the shared DB the page is served where it is.
  *  - Staff see and may edit the email before it goes out (same idea as the vendor work-order email). It goes from the
@@ -44,13 +45,19 @@ class AJCore_Insurance_Links {
 
 	public static function url( $link_or_token, $site = '' ) {
 		$token = is_object( $link_or_token ) ? $link_or_token->token : (string) $link_or_token;
-		$site  = '' !== $site ? $site : ( is_object( $link_or_token ) && '' !== (string) $link_or_token->site_url ? $link_or_token->site_url : self::site_url() );
+		$site  = '' !== $site ? $site : ( is_object( $link_or_token ) && '' !== (string) $link_or_token->site_url ? $link_or_token->site_url : self::site_url( is_object( $link_or_token ) ? (string) $link_or_token->party_key : '' ) );
 		return add_query_arg( self::PARAM, $token, trailingslashit( $site ) );
 	}
 
-	private static function site_url() {
-		$s = (string) AJCore_Insurance_Store::settings()['link_site'];
-		return '' !== $s ? $s : home_url( '/' );
+	/** Domain for a party's link: the site set for its owner (a tenant: the owner of their unit), else the default, else this site. */
+	private static function site_url( $party_key = '' ) {
+		$s     = AJCore_Insurance_Store::settings();
+		$party = '' !== (string) $party_key ? AJCore_Insurance_Store::party( (string) $party_key ) : null;
+		$owner = $party ? (string) ( $party['owner_key'] ?? '' ) : '';
+		if ( '' !== $owner && ! empty( $s['link_sites'][ $owner ] ) ) {
+			return (string) $s['link_sites'][ $owner ];
+		}
+		return '' !== (string) $s['link_site'] ? (string) $s['link_site'] : home_url( '/' );
 	}
 
 	/** Every link, by party key, for the lists: sent_at, send_count, uploaded_at, upload_count, email. */
@@ -96,7 +103,7 @@ class AJCore_Insurance_Links {
 		}
 		$s    = AJCore_Insurance_Store::settings();
 		$link = self::link_for( $party_key );
-		$url  = self::url( $link ? $link->token : str_repeat( '0', 40 ), self::site_url() ); // the real token is made on the first send
+		$url  = self::url( $link ? $link->token : str_repeat( '0', 40 ), self::site_url( $party_key ) ); // the real token is made on the first send
 		$tok  = self::tokens( $party, $url );
 		$grp  = 'owners' === $party['grp'] ? 'owners' : 'renters';
 		return array(
@@ -145,7 +152,7 @@ class AJCore_Insurance_Links {
 				return new WP_Error( 'ajcore_insurance_link', 'The upload link could not be created.', array( 'status' => 500 ) );
 			}
 		}
-		$site = self::site_url();
+		$site = self::site_url( $party_key ); // the account may have a new domain since the last send: same link, new address
 		$url  = self::url( $link->token, $site );
 		$body = str_replace( self::url( str_repeat( '0', 40 ), $site ), $url, $body );
 		if ( false === strpos( $body, $url ) ) {
