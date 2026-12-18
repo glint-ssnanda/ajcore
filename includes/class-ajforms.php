@@ -1087,7 +1087,7 @@ class AJForms {
 		add_filter( 'wp_mail_from_name', array( $this, 'filter_wp_mail_from_name' ) );
 		add_filter( 'retrieve_password_notification_email', array( $this, 'filter_wp_password_reset_email' ), 10, 4 );
 		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_custom_login_styles' ) );
-	add_action( 'login_footer', array( $this, 'render_portal_login_help' ) );
+		add_action( 'login_footer', array( $this, 'render_portal_login_help' ) );
 		add_filter( 'login_headerurl', array( $this, 'filter_login_header_url' ) );
 		add_filter( 'login_headertext', array( $this, 'filter_login_header_text' ) );
 		add_action( 'init', array( $this, 'maybe_create_customer_portal_page' ) );
@@ -1161,8 +1161,11 @@ class AJForms {
 	private function render_portal_access_help_html( $logged_in = false ) {
 		$contact     = $this->get_portal_support_contact();
 		$contact_url = apply_filters( 'ajcore_portal_help_contact_url', $this->get_portal_help_contact_url() );
-		$phone       = isset( $contact['phone'] ) ? (string) $contact['phone'] : '';
-		$tel_href    = isset( $contact['tel_href'] ) ? (string) $contact['tel_href'] : '';
+		// Only a phone set for this site: the built-in fallback number belongs to another business.
+		$settings    = function_exists( 'ajforms_get_settings' ) ? ajforms_get_settings() : array();
+		$has_phone   = ! empty( $settings['portal_support_phone'] );
+		$phone       = $has_phone && isset( $contact['phone'] ) ? (string) $contact['phone'] : '';
+		$tel_href    = $has_phone && isset( $contact['tel_href'] ) ? (string) $contact['tel_href'] : '';
 
 		ob_start();
 		?>
@@ -1183,16 +1186,22 @@ class AJForms {
 			</p>
 			<p style="margin:0 0 8px;">
 				<strong><?php esc_html_e( 'New client?', 'ajforms' ); ?></strong>
-				<?php esc_html_e( 'You do not need a portal account to order. Portal access is set up for you after you become a client, using the email address from your order.', 'ajforms' ); ?>
+				<?php esc_html_e( 'Portal access is set up by us, using the email address on your client account. Contact us if you need it.', 'ajforms' ); ?>
 			</p>
 			<p style="margin:0;">
 				<?php
-					printf(
-						/* translators: 1: link to the contact page, 2: phone number link */
-						esc_html__( 'Still stuck? %1$s or call/text %2$s.', 'ajforms' ),
-						'<a href="' . esc_url( $contact_url ) . '">' . esc_html__( 'Contact us', 'ajforms' ) . '</a>',
-						'' !== $tel_href && '' !== $phone ? '<a href="tel:' . esc_attr( $tel_href ) . '">' . esc_html( $phone ) . '</a>' : esc_html( $phone )
-					);
+					$contact_link = '<a href="' . esc_url( $contact_url ) . '">' . esc_html__( 'Contact us', 'ajforms' ) . '</a>';
+					if ( '' !== $phone && '' !== $tel_href ) {
+						printf(
+							/* translators: 1: link to the contact page, 2: phone number link */
+							esc_html__( 'Still stuck? %1$s or call/text %2$s.', 'ajforms' ),
+							$contact_link, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+							'<a href="tel:' . esc_attr( $tel_href ) . '">' . esc_html( $phone ) . '</a>'
+						);
+					} else {
+						/* translators: %s: link to the contact page */
+						printf( esc_html__( 'Still stuck? %s.', 'ajforms' ), $contact_link ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+					}
 				?>
 			</p>
 		</div>
