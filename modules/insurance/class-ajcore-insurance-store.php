@@ -24,7 +24,7 @@ class AJCore_Insurance_Store {
 
 	const OPTION        = 'ajcore_insurance';
 	const SCHEMA_OPTION = 'ajcore_insurance_schema';
-	const SCHEMA        = 2; // 2: aj_ins_mail
+	const SCHEMA        = 3; // 2: aj_ins_mail, 3: aj_ins_files
 	const GROUPS        = array( 'ours', 'renters', 'owners' );
 	const FOLDER        = 'ajcore-insurance';
 
@@ -194,7 +194,7 @@ class AJCore_Insurance_Store {
 			return true;
 		}
 		$db = self::db();
-		if ( (int) get_option( self::SCHEMA_OPTION, 0 ) >= self::SCHEMA && $db->get_var( $db->prepare( 'SHOW TABLES LIKE %s', self::t( 'mail' ) ) ) ) {
+		if ( (int) get_option( self::SCHEMA_OPTION, 0 ) >= self::SCHEMA && $db->get_var( $db->prepare( 'SHOW TABLES LIKE %s', self::t( 'files' ) ) ) ) {
 			return $done = true;
 		}
 		$c   = $db->get_charset_collate();
@@ -294,6 +294,16 @@ class AJCore_Insurance_Store {
 				done VARCHAR(16) NOT NULL DEFAULT '',
 				done_by VARCHAR(191) NOT NULL DEFAULT '',
 				PRIMARY KEY (item_id)",
+			// One insurance file stored in Rentec (ref "<account>-<file id>") and what was read from it. Same columns as "mail".
+			'files'     => "ref VARCHAR(96) NOT NULL,
+				read_at DATETIME NULL,
+				docs TEXT NULL,
+				ai LONGTEXT NULL,
+				error VARCHAR(255) NOT NULL DEFAULT '',
+				note TEXT NULL,
+				done VARCHAR(16) NOT NULL DEFAULT '',
+				done_by VARCHAR(191) NOT NULL DEFAULT '',
+				PRIMARY KEY (ref)",
 			'changes'   => "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 				policy_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
 				document_id BIGINT UNSIGNED NOT NULL DEFAULT 0,

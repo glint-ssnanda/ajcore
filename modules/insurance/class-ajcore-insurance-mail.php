@@ -1,6 +1,9 @@
 <?php
 /**
- * Insurance → Inbox: the insurance mailbox as policies to file.
+ * Insurance → Inbox: the insurance mailbox, and the insurance files stored in Rentec, as policies to file.
+ *
+ * Rentec files (filter ajcore_insurance_files, AJCore-RA) are items like emails, with id "rentec-<account>-<file id>" and
+ * their own table (aj_ins_files). The tenant or property a file is attached to in Rentec decides the match, not the AI.
  *
  * The Mail Pipeline (pipeline "insurance") stays the mailbox reader: it stores each email in aj_mail_items and its rule
  * parser (AJCore-RA) writes the facts. Here one row per email (aj_ins_mail) adds what reading the files gave:
@@ -20,6 +23,8 @@ class AJCore_Insurance_Mail {
 
 	const PIPELINE  = 'insurance';
 	const MAX_FILES = 6;
+	const MIN_PHOTO = 20480; // bytes
+	const AUTO_OPTION = 'ajcore_insurance_auto_read_last';
 	const ALERT_DAYS = 45; // a cancellation / past-due notice older than this is no longer shown as an alert
 
 	/** Rule-parser kinds that show a policy exists (an application is not a policy yet). */
@@ -60,21 +65,98 @@ class AJCore_Insurance_Mail {
 		return (array) $db->get_results( $sql . ' ORDER BY i.received_at DESC, i.id DESC', ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL
 	}
 
+	/** Rentec insurance files of tenants, buildings and owners we track now, in the shape of load()'s rows, newest first. */
+	private static function load_files( $id = '' ) {
+		$list = (array) apply_filters( 'ajcore_insurance_files', array() );
+		if ( ! $list ) {
+			return array();
+		}
+		$ix    = self::index();
+		$db    = AJCore_Insurance_Store::db();
+		$state = array();
+		foreach ( (array) $db->get_results( 'SELECT * FROM `' . AJCore_Insurance_Store::t( 'files' ) . '`', ARRAY_A ) as $r ) { // phpcs:ignore WordPress.DB.PreparedSQL
+			$state[ $r['ref'] ] = $r;
+		}
+		$out = array();
+		foreach ( $list as $f ) {
+			$ref = $f['account'] . '-' . $f['file_id'];
+			if ( '' !== $id && 'rentec-' . $ref !== $id ) {
+				continue;
+			}
+			$ten = $f['renter_id'] ? ( $ix['renter'][ (string) $f['renter_id'] ] ?? null ) : null;
+			$bld = $f['property_id'] ? ( $ix['building'][ (string) $f['property_id'] ] ?? null ) : null;
+			$ten = $ten && 'renter:' . $f['account'] . ':' . $f['renter_id'] === (string) $ten['key'] ? $ten : null; // the same number can exist in both Rentec accounts
+			$bld = $bld && 0 === strpos( (string) $bld['key'], $f['account'] . ':' ) ? $bld : null;
+			$own = $f['owner_id'] ? ( $ix['owner'][ 'owner:' . $f['account'] . ':' . $f['owner_id'] ] ?? null ) : null;
+			// A former tenant's, virtual office's or other untracked party's paper is not listed.
+			if ( $f['renter_id'] ? ! $ten : ( ! $bld && ! $own ) ) {
+				continue;
+			}
+			$m     = $state[ $ref ] ?? array();
+			$out[] = array(
+				'id'            => 'rentec-' . $ref,
+				'ref'           => $ref,
+				'source'        => 'rentec',
+				'account'       => (string) $f['account'],
+				'file_id'       => (int) $f['file_id'],
+				'bytes'         => (int) $f['bytes'],
+				'message_id'    => '',
+				'subject'       => (string) $f['filename'],
+				'sender'        => $f['current'] ? 'Rentec file · marked current insurance' : 'Rentec file',
+				'received_at'   => (string) $f['upload_date'],
+				'kind'          => '',
+				'ref_no'        => '',
+				'amount'        => null,
+				'due_date'      => '',
+				'property_name' => (string) ( $ten['property_label'] ?? ( $bld['label'] ?? '' ) ),
+				'tenant'        => (string) ( $ten['name'] ?? ( $own && ! $bld ? $own['name'] : '' ) ),
+				'facts'         => wp_json_encode( array(
+					'pinned'      => true,
+					'renter_id'   => $f['renter_id'] ? (string) $f['renter_id'] : '',
+					'property_id' => $f['property_id'] ? (string) $f['property_id'] : '',
+				) ),
+				'read_at'       => $m['read_at'] ?? null,
+				'docs'          => $m['docs'] ?? null,
+				'ai'            => $m['ai'] ?? null,
+				'error'         => $m['error'] ?? '',
+				'note'          => $m['note'] ?? '',
+				'done'          => $m['done'] ?? '',
+				'done_by'       => $m['done_by'] ?? '',
+			);
+		}
+		usort( $out, static function ( $a, $b ) {
+			return strcmp( $b['received_at'], $a['received_at'] );
+		} );
+		return $out;
+	}
+
+	/** Emails and Rentec files together, newest first. */
+	private static function all() {
+		$rows = array_merge( self::load(), self::load_files() );
+		usort( $rows, static function ( $a, $b ) {
+			return strcmp( (string) $b['received_at'], (string) $a['received_at'] );
+		} );
+		return $rows;
+	}
+
 	private static function row( $id ) {
 		$ok = self::ready();
 		if ( is_wp_error( $ok ) ) {
 			return $ok;
 		}
-		$rows = self::load( (int) $id );
-		return $rows ? $rows[0] : new WP_Error( 'ajcore_insurance_mail', 'Email not found.', array( 'status' => 404 ) );
+		$rows = 0 === strpos( (string) $id, 'rentec-' ) ? self::load_files( (string) $id ) : self::load( (int) $id );
+		return $rows ? $rows[0] : new WP_Error( 'ajcore_insurance_mail', 'Email or file not found.', array( 'status' => 404 ) );
 	}
 
-	/** Insert or update the email's aj_ins_mail row. */
-	private static function put( $item_id, array $set ) {
+	/** Insert or update the email's aj_ins_mail row, or the Rentec file's aj_ins_files row. */
+	private static function put( $id, array $set ) {
 		$db   = AJCore_Insurance_Store::db();
-		$t    = AJCore_Insurance_Store::t( 'mail' );
-		$have = $db->get_var( $db->prepare( "SELECT item_id FROM `{$t}` WHERE item_id = %d", (int) $item_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL
-		$ok   = $have ? $db->update( $t, $set, array( 'item_id' => (int) $item_id ) ) : $db->insert( $t, array_merge( array( 'item_id' => (int) $item_id ), $set ) );
+		$file = 0 === strpos( (string) $id, 'rentec-' );
+		$t    = AJCore_Insurance_Store::t( $file ? 'files' : 'mail' );
+		$key  = $file ? array( 'ref' => substr( (string) $id, 7 ) ) : array( 'item_id' => (int) $id );
+		$col  = key( $key );
+		$have = $db->get_var( $db->prepare( "SELECT {$col} FROM `{$t}` WHERE {$col} = %s", $key[ $col ] ) ); // phpcs:ignore WordPress.DB.PreparedSQL
+		$ok   = $have ? $db->update( $t, $set, $key ) : $db->insert( $t, array_merge( $key, $set ) );
 		return false !== $ok;
 	}
 
@@ -160,6 +242,10 @@ class AJCore_Insurance_Mail {
 			$pid  = (string) ( $p['property_id'] ?? '' );
 			$rid  = '' === $rid && '' === $pid && $one ? (string) ( $f['renter_id'] ?? '' ) : $rid;
 			$pid  = '' === $pid && $one ? (string) ( $f['property_id'] ?? '' ) : $pid;
+			if ( ! empty( $f['pinned'] ) ) { // a Rentec file: who it is attached to is certain
+				$rid = '' !== (string) $f['renter_id'] ? (string) $f['renter_id'] : $rid;
+				$pid = '' !== (string) $f['property_id'] ? (string) $f['property_id'] : $pid;
+			}
 			$home = in_array( $type, array( 'landlord', 'homeowners', 'property' ), true ); // a policy on the building itself
 			$comp = in_array( $type, array( 'auto', 'workers_comp', 'umbrella' ), true );
 			$ten  = $home ? null : ( $ix['renter'][ $rid ] ?? ( 'renters' === $type ? ( $ix['unit'][ $pid ] ?? null ) : null ) );
@@ -259,7 +345,9 @@ class AJCore_Insurance_Mail {
 		$f     = AJCore_Insurance_Store::unjson( $item['facts'] );
 		$todo  = self::to_read( $item, $props );
 		return array(
-			'id'            => (int) $item['id'],
+			'id'            => isset( $item['ref'] ) ? (string) $item['id'] : (int) $item['id'],
+			'source'        => (string) ( $item['source'] ?? 'email' ),
+			'rentec'        => isset( $item['ref'] ) ? array( 'account' => $item['account'], 'file_id' => $item['file_id'] ) : null,
 			'subject'       => (string) $item['subject'],
 			'sender'        => (string) $item['sender'],
 			'received_at'   => (string) $item['received_at'],
@@ -311,7 +399,7 @@ class AJCore_Insurance_Mail {
 		if ( is_wp_error( $ok ) ) {
 			return $ok;
 		}
-		$rows   = array_map( array( __CLASS__, 'out' ), self::load() );
+		$rows   = array_map( array( __CLASS__, 'out' ), self::all() );
 		$counts = array();
 		foreach ( $rows as $r ) {
 			$counts[ $r['state'] ] = ( $counts[ $r['state'] ] ?? 0 ) + 1;
@@ -322,7 +410,28 @@ class AJCore_Insurance_Mail {
 			'counts'   => (object) $counts,
 			'mailbox'  => (string) $s['mailbox'],
 			'last_run' => is_array( $s['last_run'] ) ? (string) ( $s['last_run']['at'] ?? '' ) : '',
+			'auto'     => array(
+				'on'   => ! empty( AJCore_Insurance_Store::settings()['auto_read'] ),
+				'last' => self::auto_last(),
+			),
 		);
+	}
+
+	/** The last hourly AI read: at (UTC), read, failed, error; null before the first one. */
+	private static function auto_last() {
+		$v = get_option( self::AUTO_OPTION, null );
+		return is_array( $v ) ? $v : null;
+	}
+
+	/** AJOps reports each hourly AI read here, also when there was nothing new. */
+	public static function auto_run( array $b ) {
+		update_option( self::AUTO_OPTION, array(
+			'at'     => gmdate( 'Y-m-d\TH:i:s\Z' ),
+			'read'   => max( 0, (int) ( $b['read'] ?? 0 ) ),
+			'failed' => max( 0, (int) ( $b['failed'] ?? 0 ) ),
+			'error'  => mb_substr( sanitize_text_field( is_scalar( $b['error'] ?? '' ) ? (string) ( $b['error'] ?? '' ) : '' ), 0, 300 ),
+		), false );
+		return self::auto_last();
 	}
 
 	/** Emails with a proposal ready to file or an alert, counted per tenant key / building key, for the boards. */
@@ -331,7 +440,7 @@ class AJCore_Insurance_Mail {
 		if ( is_wp_error( self::ready() ) ) {
 			return $out;
 		}
-		foreach ( self::load() as $item ) {
+		foreach ( self::all() as $item ) {
 			$props = self::proposals( $item );
 			$state = self::state( $item, $props, self::to_read( $item, $props ) );
 			if ( ! in_array( $state, array( 'ready', 'check', 'alert' ), true ) ) {
@@ -351,11 +460,14 @@ class AJCore_Insurance_Mail {
 		return $out;
 	}
 
-	/** Step 1: the email's text and PDFs from Zoho. Files are stored once (same contents = same document). */
+	/** Step 1: the email's text, PDFs and photos from Zoho. Files are stored once (same contents = same document). */
 	public static function fetch( $id ) {
 		$item = self::row( $id );
 		if ( is_wp_error( $item ) ) {
 			return $item;
+		}
+		if ( isset( $item['ref'] ) ) {
+			return self::fetch_file( $item );
 		}
 		$zoho    = class_exists( 'AJCore_Zoho_Mail' ) ? AJCore_Zoho_Mail::instance() : null;
 		$mailbox = (string) AJCore_Mail_Pipelines::instance()->settings( self::PIPELINE )['mailbox'];
@@ -377,7 +489,10 @@ class AJCore_Insurance_Mail {
 		if ( ! function_exists( 'wp_tempnam' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/file.php';
 		}
-		$pdfs = (array) ( $m['pdfs'] ?? array() );
+		$pics = array_filter( (array) ( $m['photos'] ?? array() ), static function ( $a ) {
+			return ! (int) $a['size'] || (int) $a['size'] >= self::MIN_PHOTO; // smaller: a logo or icon from a signature
+		} );
+		$pdfs = array_merge( (array) ( $m['pdfs'] ?? array() ), array_values( $pics ) ); // PDFs first
 		if ( count( $pdfs ) > self::MAX_FILES ) {
 			$notes[] = 'Only the first ' . self::MAX_FILES . ' of ' . count( $pdfs ) . ' files were read';
 		}
@@ -387,14 +502,18 @@ class AJCore_Insurance_Mail {
 				continue;
 			}
 			$bytes = $zoho->intake_attachment( (string) $item['message_id'], (string) $a['attachment_id'], $mailbox );
-			if ( is_wp_error( $bytes ) || 0 !== strpos( ltrim( (string) $bytes ), '%PDF' ) || strlen( $bytes ) > AJCore_Insurance_Links::MAX_BYTES ) {
-				$notes[] = $a['filename'] . ': ' . ( is_wp_error( $bytes ) ? $bytes->get_error_message() : 'not a readable PDF' );
+			$mime  = is_wp_error( $bytes ) ? '' : ( 0 === strpos( ltrim( (string) $bytes ), '%PDF' ) ? 'application/pdf' : AJCore_Zoho_Mail::photo_mime( $bytes ) );
+			if ( '' === $mime || strlen( $bytes ) > AJCore_Insurance_Links::MAX_BYTES ) {
+				$notes[] = $a['filename'] . ': ' . ( is_wp_error( $bytes ) ? $bytes->get_error_message() : ( '' === $mime ? 'not a readable PDF or photo' : 'too large' ) );
+				continue;
+			}
+			if ( 'application/pdf' !== $mime && strlen( $bytes ) < self::MIN_PHOTO ) {
 				continue;
 			}
 			$tmp = wp_tempnam( 'ajins' );
 			file_put_contents( $tmp, $bytes ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 			$doc = AJCore_Insurance_Store::add_document(
-				array( 'name' => (string) $a['filename'], 'tmp' => $tmp, 'size' => strlen( $bytes ), 'type' => 'application/pdf', 'ext' => 'pdf' ),
+				array( 'name' => (string) $a['filename'], 'tmp' => $tmp, 'size' => strlen( $bytes ), 'type' => $mime, 'ext' => array( 'application/pdf' => 'pdf', 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'image/heic' => 'heic' )[ $mime ] ),
 				array( 'source' => 'email', 'source_ref' => 'mail:' . (int) $id, 'parse_status' => 'inbox', 'created_by' => $mailbox ) // "inbox": not listed under Uploads
 			);
 			wp_delete_file( $tmp ); // our own temporary copy
@@ -406,19 +525,60 @@ class AJCore_Insurance_Mail {
 		}
 		$ids = array_values( array_unique( $ids ) );
 		self::put( $id, array( 'docs' => wp_json_encode( $ids ), 'note' => mb_substr( implode( ' | ', $notes ), 0, 1000 ) ) );
+		return self::fetched( $item, $ids, mb_substr( (string) $m['body_text'], 0, 20000 ), count( $notes ) );
+	}
+
+	/** Step 1 for a Rentec file: downloaded once, then read from our copy. */
+	private static function fetch_file( array $item ) {
+		foreach ( self::documents( $item ) as $d ) {
+			if ( $d['here'] ) {
+				return self::fetched( $item, array( $d['id'] ), '', 0 );
+			}
+		}
+		if ( $item['bytes'] > AJCore_Insurance_Links::MAX_BYTES ) {
+			return new WP_Error( 'ajcore_insurance_mail', 'The file is too large (15 MB maximum).', array( 'status' => 400 ) );
+		}
+		$bytes = apply_filters( 'ajcore_insurance_file_bytes', null, $item['account'], $item['file_id'] );
+		if ( is_wp_error( $bytes ) ) {
+			return $bytes;
+		}
+		if ( ! function_exists( 'wp_tempnam' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
+		$tmp = wp_tempnam( 'ajins' );
+		file_put_contents( $tmp, (string) $bytes ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$type = wp_check_filetype_and_ext( $tmp, sanitize_file_name( $item['subject'] ), AJCore_Insurance_Store::file_types() );
+		$doc  = empty( $type['type'] ) || empty( $type['ext'] )
+			? new WP_Error( 'ajcore_insurance_mail', 'Rentec did not return a readable PDF or photo.', array( 'status' => 424 ) )
+			: AJCore_Insurance_Store::add_document(
+				array( 'name' => $item['subject'], 'tmp' => $tmp, 'size' => strlen( (string) $bytes ), 'type' => $type['type'], 'ext' => $type['ext'] ),
+				array( 'source' => 'rentec', 'source_ref' => $item['id'], 'parse_status' => 'inbox', 'created_by' => 'Rentec' )
+			);
+		wp_delete_file( $tmp ); // our own temporary copy
+		if ( is_wp_error( $doc ) ) {
+			return $doc;
+		}
+		self::put( $item['id'], array( 'docs' => wp_json_encode( array( (int) $doc ) ) ) );
+		self::$docs = null;
+		return self::fetched( $item, array( (int) $doc ), '', 0 );
+	}
+
+	/** What AJOps needs to read an item: its text and stored files (with their text when already read once). */
+	private static function fetched( array $item, array $ids, $text, $failed ) {
 		$files = array();
 		foreach ( $ids as $doc_id ) {
 			$d       = AJCore_Insurance_Store::document( $doc_id );
 			$files[] = array( 'id' => $doc_id, 'filename' => (string) $d['filename'], 'mime' => (string) $d['mime'], 'here' => '' !== AJCore_Insurance_Store::document_path( $d ), 'text' => (string) $d['text'] );
 		}
 		return array(
-			'id'          => (int) $id,
+			'id'          => $item['id'],
+			'source'      => (string) ( $item['source'] ?? 'email' ),
 			'subject'     => (string) $item['subject'],
 			'sender'      => (string) $item['sender'],
 			'received_at' => (string) $item['received_at'],
-			'text'        => mb_substr( (string) $m['body_text'], 0, 20000 ),
+			'text'        => $text,
 			'documents'   => $files,
-			'failed'      => count( $notes ),
+			'failed'      => $failed,
 		);
 	}
 
@@ -465,7 +625,7 @@ class AJCore_Insurance_Mail {
 		}
 	}
 
-	/** Step 2: what AJOps read. body: policies[], texts { document id: text }, or error (the email stays to read). */
+	/** Step 2: what AJOps read. body: policies[], texts { document id: text }, note, or error (the email stays to read). */
 	public static function save_read( $id, array $b ) {
 		$item = self::row( $id );
 		if ( is_wp_error( $item ) ) {
@@ -483,7 +643,9 @@ class AJCore_Insurance_Mail {
 			$p['document_id'] = in_array( $p['document_id'], $ids, true ) ? $p['document_id'] : 0;
 		}
 		unset( $p );
-		if ( ! self::put( $id, array( 'ai' => wp_json_encode( $list ), 'read_at' => AJCore_Insurance_Store::now(), 'error' => '' ) ) ) {
+		$note = trim( sanitize_text_field( is_scalar( $b['note'] ?? '' ) ? (string) ( $b['note'] ?? '' ) : '' ) );
+		$note = '' === $note ? (string) $item['note'] : mb_substr( implode( ' | ', array_filter( array( (string) $item['note'], $note ) ) ), 0, 1000 );
+		if ( ! self::put( $id, array( 'ai' => wp_json_encode( $list ), 'read_at' => AJCore_Insurance_Store::now(), 'error' => '', 'note' => $note ) ) ) {
 			return new WP_Error( 'ajcore_insurance_mail', 'What was read could not be saved.', array( 'status' => 500 ) );
 		}
 		$item = self::row( $id );
@@ -522,15 +684,15 @@ class AJCore_Insurance_Mail {
 				return new WP_Error( 'ajcore_insurance_mail', 'No tenant or property matched: open it and choose one.', array( 'status' => 400 ) );
 			}
 			$in = array_intersect_key( $p, array_flip( array_merge( self::FIELDS, array( 'grp', 'party_key', 'party_name', 'property_key', 'property_label' ) ) ) );
-			$in['source'] = 'email';
-			$in['notes']  = sprintf( 'From email %s "%s".', substr( (string) $item['received_at'], 0, 10 ), $item['subject'] );
+			$in['source'] = (string) ( $item['source'] ?? 'email' );
+			$in['notes']  = sprintf( ( isset( $item['ref'] ) ? 'From Rentec file' : 'From email' ) . ' %s "%s".', substr( (string) $item['received_at'], 0, 10 ), $item['subject'] );
 		}
 		$pol = AJCore_Insurance_Store::save_policy( $in, $p['policy_id'] );
 		if ( is_wp_error( $pol ) ) {
 			return $pol;
 		}
 		self::file_docs( $item, $p, (int) $pol['id'] );
-		self::$index = null; // the next email sees this policy
+		self::$index = null; // the next email or file sees this policy
 		self::$docs  = null;
 		return (int) $pol['id'];
 	}
@@ -557,7 +719,7 @@ class AJCore_Insurance_Mail {
 		}
 		$t0  = microtime( true );
 		$out = array( 'filed' => 0, 'left' => 0, 'errors' => array() );
-		foreach ( array_reverse( self::load() ) as $item ) {
+		foreach ( array_reverse( self::all() ) as $item ) {
 			$props = self::proposals( $item );
 			if ( 'ready' !== self::state( $item, $props, false ) ) {
 				continue;

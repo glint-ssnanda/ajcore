@@ -1204,7 +1204,7 @@ class AJCore_Zoho_Mail {
 
 	/**
 	 * One message in the pipeline's normalized shape: subject, sender, date, snippet, plain-text body and its PDF
-	 * attachments (filename, attachment_id, size). Body and attachments live behind the login's own account endpoints,
+	 * attachments (filename, attachment_id, size); photos: the same for JPG, PNG, WebP and HEIC, inline images left out. Body and attachments live behind the login's own account endpoints,
 	 * using the real folderId the Shared Mailbox API reports.
 	 */
 	public function intake_message( $message_id, $address = '' ) {
@@ -1233,14 +1233,16 @@ class AJCore_Zoho_Mail {
 		// download from the shared mailbox. The own-mailbox copy is a lookup by subject, sender and time, so it is only the
 		// fallback. An empty list with no error is final unless Zoho flags the message as having attachments.
 		$att_debug = array(); // why the attachment list could not be read; empty when it was
-		$shared    = $this->shared_pdf_attachments( (string) $message_id, $address );
+		$photos    = array();
+		$shared    = $this->shared_pdf_attachments( (string) $message_id, $address, $photos );
 		$has_flag  = self::deep_find( $details, 'hasAttachments' );
 		if ( is_wp_error( $shared ) ) {
 			$att_debug[] = 'shared mailbox attachment list: ' . $shared->get_error_message();
 		} else {
 			$pdfs = $shared;
 		}
-		if ( is_wp_error( $shared ) || ( ! $pdfs && in_array( $has_flag, array( true, 1, '1', 'true' ), true ) ) ) {
+		$photos_shared = (bool) $photos; // already listed there: not listed twice
+		if ( is_wp_error( $shared ) || ( ! $pdfs && ! $photos && in_array( $has_flag, array( true, 1, '1', 'true' ), true ) ) ) {
 			$loc = $this->locate_message( (string) $message_id, $details, $att_debug );
 			if ( ! $loc ) {
 				$att_debug[] = 'message copy not found in your own mailbox';
@@ -1254,10 +1256,15 @@ class AJCore_Zoho_Mail {
 				} else {
 					foreach ( (array) ( isset( $info['data']['data']['attachments'] ) ? $info['data']['data']['attachments'] : array() ) as $a ) {
 						$name = isset( $a['attachmentName'] ) ? (string) $a['attachmentName'] : '';
-						if ( '' === $name || empty( $a['attachmentId'] ) || 0 !== strcasecmp( substr( $name, -4 ), '.pdf' ) ) {
+						if ( '' === $name || empty( $a['attachmentId'] ) ) {
 							continue;
 						}
-						$pdfs[] = array( 'filename' => $name, 'attachment_id' => (string) $a['attachmentId'], 'size' => isset( $a['attachmentSize'] ) ? (int) $a['attachmentSize'] : 0 );
+						$one = array( 'filename' => $name, 'attachment_id' => (string) $a['attachmentId'], 'size' => isset( $a['attachmentSize'] ) ? (int) $a['attachmentSize'] : 0 );
+						if ( 0 === strcasecmp( substr( $name, -4 ), '.pdf' ) ) {
+							$pdfs[] = $one;
+						} elseif ( ! $photos_shared && empty( $a['isInline'] ) && empty( $a['isAttachmentInline'] ) && self::is_photo_name( $name ) ) {
+							$photos[] = $one;
+						}
 					}
 					$att_debug = array();
 				}
@@ -1273,17 +1280,42 @@ class AJCore_Zoho_Mail {
 			'body_debug' => implode( ' | ', $body_debug ),
 			'body_html'  => $body_html,
 			'pdfs'      => $pdfs,
+			'photos'    => $photos,
 			'attachments_error' => implode( ' | ', $att_debug ),
 		);
+	}
+
+	private static function is_photo_name( $name ) {
+		return (bool) preg_match( '/\.(jpe?g|png|webp|heic|heif)$/i', (string) $name );
+	}
+
+	/** Type of a photo by its first bytes (JPEG, PNG, WebP, HEIC), '' for anything else. */
+	public static function photo_mime( $bytes ) {
+		$b = substr( (string) $bytes, 0, 12 );
+		if ( 0 === strpos( $b, "\xFF\xD8\xFF" ) ) {
+			return 'image/jpeg';
+		}
+		if ( 0 === strpos( $b, "\x89PNG\r\n\x1A\n" ) ) {
+			return 'image/png';
+		}
+		if ( 'RIFF' === substr( $b, 0, 4 ) && 'WEBP' === substr( $b, 8, 4 ) ) {
+			return 'image/webp';
+		}
+		return 'ftyp' === substr( $b, 4, 4 ) && in_array( substr( $b, 8, 4 ), array( 'heic', 'heix', 'hevc', 'mif1', 'msf1' ), true ) ? 'image/heic' : '';
+	}
+
+	/** A downloaded attachment is a real PDF or photo, not an error reply. */
+	private static function is_file_bytes( $bytes ) {
+		return 0 === strpos( ltrim( substr( (string) $bytes, 0, 1024 ) ), '%PDF' ) || '' !== self::photo_mime( $bytes );
 	}
 
 	/**
 	 * A message's PDF attachments from the Shared Mailbox API, with "s:"-prefixed ids. First the dedicated V2 list
 	 * (GET /v2/sharedmailbox/{addr}/messages/{id}/attachments; https://www.zoho.com/mail/help/api/v2/list-attachments-of-a-message.html),
 	 * then "Get a Message" with includeAttachments=true. Inline images are skipped. When Zoho names PDFs but gives no id
-	 * to download them, the error names the files, so the pipeline still shows what is attached.
+	 * to download them, the error names the files, so the pipeline still shows what is attached. $photos gets the photos.
 	 */
-	private function shared_pdf_attachments( $message_id, $address = '' ) {
+	private function shared_pdf_attachments( $message_id, $address = '', &$photos = array() ) {
 		$names  = array();
 		$errors = array();
 		foreach ( array( array( '/messages/' . rawurlencode( $message_id ) . '/attachments', array() ), array( '/messages/' . rawurlencode( $message_id ), array( 'includeAttachments' => 'true' ) ) ) as $call ) {
@@ -1292,10 +1324,14 @@ class AJCore_Zoho_Mail {
 				$errors[] = $data->get_error_message();
 				continue;
 			}
-			$out = array();
+			$out  = array();
+			$pics = array();
 			foreach ( self::attachment_items( isset( $data['data'] ) ? $data['data'] : $data ) as $a ) {
 				$is_pdf = 0 === strcasecmp( substr( $a['name'], -4 ), '.pdf' ) || false !== stripos( $a['type'], 'pdf' );
 				if ( ! $is_pdf ) {
+					if ( '' !== $a['id'] && self::is_photo_name( $a['name'] ) ) {
+						$pics[] = array( 'filename' => $a['name'], 'attachment_id' => 's:' . $a['id'], 'size' => $a['size'] );
+					}
 					continue;
 				}
 				if ( '' === $a['id'] ) {
@@ -1308,6 +1344,7 @@ class AJCore_Zoho_Mail {
 					'size'          => $a['size'],
 				);
 			}
+			$photos = $photos ? $photos : $pics;
 			if ( $out ) {
 				return $out;
 			}
@@ -1390,7 +1427,7 @@ class AJCore_Zoho_Mail {
 	 * in 2026-11 it answered 404 URL_RULE_NOT_CONFIGURED). Fallback, the older documented download the regular GET /accounts/{accountId}/folders/{folderId}/messages/{id}/attachments/{aid}
 	 * (https://www.zoho.com/mail/help/api/get-attachment-content.html). "Get a Message" on the shared mailbox reports the
 	 * message's folderId plus groupId / mailSpaceId, so that route is tried with each candidate account id (shared
-	 * mailbox ids first, then the login's own). Read-only GETs; the first that returns real PDF bytes ("%PDF") is
+	 * mailbox ids first, then the login's own). Read-only GETs; the first that returns a real PDF or photo is
 	 * remembered and tried first next time. Every failure is reported, so a dead end names what Zoho answered.
 	 */
 	private function shared_attachment_bytes( $message_id, $attachment_id, $address = '' ) {
@@ -1404,7 +1441,7 @@ class AJCore_Zoho_Mail {
 		$v2_note = '';
 		if ( is_wp_error( $v2 ) ) {
 			$v2_note = 'v2 download: ' . $v2->get_error_message();
-		} elseif ( 200 === $v2['status'] && 0 === strpos( ltrim( (string) $v2['raw'] ), '%PDF' ) ) {
+		} elseif ( 200 === $v2['status'] && self::is_file_bytes( $v2['raw'] ) ) {
 			return $v2['raw'];
 		} elseif ( 200 === $v2['status'] ) {
 			$best = '';
@@ -1415,10 +1452,10 @@ class AJCore_Zoho_Mail {
 				}
 			}
 			$bytes = '' === $best ? false : base64_decode( $best, true );
-			if ( is_string( $bytes ) && 0 === strpos( $bytes, '%PDF' ) ) {
+			if ( is_string( $bytes ) && self::is_file_bytes( $bytes ) ) {
 				return $bytes;
 			}
-			$v2_note = 'v2 download: HTTP 200 without PDF content';
+			$v2_note = 'v2 download: HTTP 200 without the file';
 		} else {
 			$v2_note = 'v2 download: HTTP ' . $v2['status'] . ' ' . substr( preg_replace( '/\s+/', ' ', (string) $v2['raw'] ), 0, 90 );
 		}
@@ -1461,8 +1498,8 @@ class AJCore_Zoho_Mail {
 				$tried[] = $label . ': ' . $res->get_error_message();
 				continue;
 			}
-			// A JSON reply (error envelope) is never the file; a real PDF starts with "%PDF".
-			if ( 200 === $res['status'] && 0 === strpos( ltrim( (string) $res['raw'] ), '%PDF' ) ) {
+			// A JSON reply (error envelope) is never the file; a real file is known by its first bytes.
+			if ( 200 === $res['status'] && self::is_file_bytes( $res['raw'] ) ) {
 				if ( $known !== $label ) {
 					update_option( 'ajcore_zoho_shared_attachment_route', $label, false );
 				}

@@ -73,9 +73,10 @@ class AJCore_Insurance_API {
 			array( 'GET', '/ops/insurance/documents/{id}/file', 'The document file (download=1 to save).' ),
 			array( 'POST', '/ops/insurance/documents/{id}', 'File a document on a policy (policy_id), mark it not a policy (status=not_policy), back to pending, or delete (delete=1).' ),
 			array( 'GET', '/ops/insurance/links/preview', 'party_key=: the upload-link email as it will be sent (to, subject, body).' ),
-			array( 'GET', '/ops/insurance/inbox', 'insurance@ emails (Mail Pipeline) with what was read from them, the policies they propose and a state.' ),
-			array( 'POST', '/ops/insurance/inbox/{id}/{fetch|read|file|done|reopen}', 'fetch: text and PDFs from Zoho; read: save the policies AJOps extracted (policies[], texts{}); file: create / update the policy (index).' ),
+			array( 'GET', '/ops/insurance/inbox', 'insurance@ emails (Mail Pipeline) and insurance files in Rentec, with what was read from them, the policies they propose and a state.' ),
+			array( 'POST', '/ops/insurance/inbox/{id}/{fetch|read|file|done|reopen}', 'id: email number or rentec-{account}-{file id}. fetch: text and PDFs from Zoho, or the Rentec file; read: save the policies AJOps extracted (policies[], texts{}); file: create / update the policy (index).' ),
 			array( 'POST', '/ops/insurance/inbox/file-ready', 'File every ready proposal.' ),
+			array( 'POST', '/ops/insurance/inbox/auto-run', 'AJOps reports its hourly AI read: read, failed, error.' ),
 			array( 'POST', '/ops/insurance/documents/{id}/read', 'Save the policy AJOps extracted from an uploaded document.' ),
 			array( 'POST', '/ops/insurance/links/send', 'Email the upload link: party_key, to[], subject, body.' ),
 		);
@@ -106,7 +107,8 @@ class AJCore_Insurance_API {
 		$r( '/links/send', 'POST', 'link_send' );
 		$r( '/inbox', 'GET', 'inbox' );
 		$r( '/inbox/file-ready', 'POST', 'inbox_file_ready' );
-		$r( '/inbox/(?P<id>\d+)/(?P<do>fetch|read|file|done|reopen)', 'POST', 'inbox_do' );
+		$r( '/inbox/auto-run', 'POST', 'inbox_auto_run' );
+		$r( '/inbox/(?P<id>\d+|rentec-[\w-]+-\d+)/(?P<do>fetch|read|file|done|reopen)', 'POST', 'inbox_do' );
 		$r( '/documents/(?P<id>\d+)/read', 'POST', 'document_read' );
 	}
 
@@ -369,7 +371,7 @@ class AJCore_Insurance_API {
 			self::file_document( $doc_id, $out );
 		}
 		if ( ! empty( $b['mail_id'] ) ) { // made by hand from an Inbox email: that email is settled
-			AJCore_Insurance_Mail::done( (int) $b['mail_id'], true );
+			AJCore_Insurance_Mail::done( (string) $b['mail_id'], true );
 		}
 		return rest_ensure_response( array( 'policy' => $out ) );
 	}
@@ -574,11 +576,16 @@ class AJCore_Insurance_API {
 		return $e ? $e : self::reply( AJCore_Insurance_Mail::file_ready() );
 	}
 
+	public static function inbox_auto_run( WP_REST_Request $req ) {
+		$e = self::off();
+		return $e ? $e : self::reply( AJCore_Insurance_Mail::auto_run( self::body( $req ) ) );
+	}
+
 	public static function inbox_do( WP_REST_Request $req ) {
 		if ( $e = self::off() ) {
 			return $e;
 		}
-		$id = (int) $req['id'];
+		$id = (string) $req['id']; // an email's number, or "rentec-<account>-<file id>"
 		$b  = self::body( $req );
 		switch ( (string) $req['do'] ) {
 			case 'fetch':

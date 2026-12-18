@@ -116,7 +116,16 @@ buildings alike. The Mail Pipeline stays the mailbox reader (`aj_mail_items`); `
    Address fits but name differs = check (former tenant). Company policies always need a check.
 4. Staff file (one, or all ready). Mail never cancels: cancellation / past-due notices show as alerts for 45 days.
 Auto-read every hour: setting `auto_read`, off by default, 15 emails a run. Uploads have "Read with AI" too.
-Not read yet: photos attached to emails (Zoho helper lists PDFs only), Rentec Files (I004).
+Hourly auto read reports to `POST /ops/insurance/inbox/auto-run`; the Inbox shows it as "Last auto read".
+"Sweep again" = Zoho Sync, then reads everything except Done again (filed policies unchanged). Dots: red = not read,
+orange = a file was skipped or a key fact is missing.
+
+Rentec Files (user, 2026-12-18): same Inbox, From = Rentec. `AJCore_RA_Rentec::insurance_files()` lists, from the local copy, files
+marked current insurance or named like one, attached to a tenant, property or owner; state in `aj_ins_files`. The Rentec
+attachment decides the match. Former / untracked tenants' files are not listed.
+Email photos (user, 2026-12-18): JPG, PNG, WebP, HEIC from 20 KB (smaller = signature logo), inline images left out; ImageMagick
+turns them upright, then tesseract. Emails read before this need "Sweep again".
+Not read yet: Rentec files with a name that does not say insurance.
 
 ## Open decisions
 
