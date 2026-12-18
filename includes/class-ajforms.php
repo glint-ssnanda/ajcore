@@ -1079,6 +1079,7 @@ class AJForms {
 		add_shortcode( 'ajforms', array( $this, 'render_form_shortcode' ) );
 		add_shortcode( 'ajcore_products', array( $this, 'render_products_shortcode' ) );
 		add_shortcode( 'ajcore_product', array( $this, 'render_single_product_shortcode' ) );
+		add_shortcode( 'ajcore_price', array( $this, 'render_price_shortcode' ) );
 		add_shortcode( 'aj_customer_portal', array( $this, 'render_customer_portal_shortcode' ) );
 		add_filter( 'login_redirect', array( $this, 'filter_login_redirect' ), 999999, 3 );
 		add_filter( 'show_admin_bar', array( $this, 'filter_show_admin_bar' ) );
@@ -1086,6 +1087,7 @@ class AJForms {
 		add_filter( 'wp_mail_from_name', array( $this, 'filter_wp_mail_from_name' ) );
 		add_filter( 'retrieve_password_notification_email', array( $this, 'filter_wp_password_reset_email' ), 10, 4 );
 		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_custom_login_styles' ) );
+	add_action( 'login_footer', array( $this, 'render_portal_login_help' ) );
 		add_filter( 'login_headerurl', array( $this, 'filter_login_header_url' ) );
 		add_filter( 'login_headertext', array( $this, 'filter_login_header_text' ) );
 		add_action( 'init', array( $this, 'maybe_create_customer_portal_page' ) );
