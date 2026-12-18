@@ -63,7 +63,7 @@ class AJCore_Insurance_API {
 		$add = array(
 			array( 'GET', '/ops/insurance/status', 'Settings, policy types, mail profiles, uploads waiting, and why the tenant / owner lists are empty if they are.' ),
 			array( 'POST', '/ops/insurance/settings', 'Save Insurance settings (enabled, expiring window, renters requirements, link site and email texts, our owners).' ),
-			array( 'GET', '/ops/insurance/board', 'group=renters|owners|ours: one row per tenant, owner or our property with its current policy, status (active, expiring, expired, missing, ...) and upload-link state.' ),
+			array( 'GET', '/ops/insurance/board', 'group=renters|properties|owners|ours (properties = owners + ours, one row per building): one row per tenant, owner or our property with its current policy, status (active, expiring, expired, missing, ...) and upload-link state.' ),
 			array( 'GET', '/ops/insurance/parties', 'Tenants, owners and properties from the Rentec copy (for pickers).' ),
 			array( 'GET', '/ops/insurance/policies/{id}', 'One policy with its documents and history.' ),
 			array( 'POST', '/ops/insurance/policies', 'Create a policy, or update one with id. Optional document_ids[] are filed on it.' ),
@@ -73,6 +73,7 @@ class AJCore_Insurance_API {
 			array( 'GET', '/ops/insurance/documents/{id}/file', 'The document file (download=1 to save).' ),
 			array( 'POST', '/ops/insurance/documents/{id}', 'File a document on a policy (policy_id), mark it not a policy (status=not_policy), back to pending, or delete (delete=1).' ),
 			array( 'GET', '/ops/insurance/links/preview', 'party_key=: the upload-link email as it will be sent (to, subject, body).' ),
+			array( 'POST', '/ops/insurance/mail-sweep', 'Building policies found in the insurance mailbox (Mail Pipeline facts): apply=false lists, apply=true creates / fills them.' ),
 			array( 'POST', '/ops/insurance/links/send', 'Email the upload link: party_key, to[], subject, body.' ),
 		);
 		foreach ( $add as $a ) {
@@ -100,6 +101,7 @@ class AJCore_Insurance_API {
 		$r( '/documents/(?P<id>\d+)', 'POST', 'document_update' );
 		$r( '/links/preview', 'GET', 'link_preview' );
 		$r( '/links/send', 'POST', 'link_send' );
+		$r( '/mail-sweep', 'POST', 'mail_sweep' );
 	}
 
 	private static function body( WP_REST_Request $req ) {
@@ -154,10 +156,11 @@ class AJCore_Insurance_API {
 			return $e;
 		}
 		AJCore_Insurance_Store::ensure_schema();
-		$grp      = in_array( $req->get_param( 'group' ), AJCore_Insurance_Store::GROUPS, true ) ? (string) $req->get_param( 'group' ) : 'renters';
+		// 'properties' = Owners and Ours in one list (one row per building); the other values are a stored policy group.
+		$grp      = 'properties' === $req->get_param( 'group' ) || in_array( $req->get_param( 'group' ), AJCore_Insurance_Store::GROUPS, true ) ? (string) $req->get_param( 'group' ) : 'renters';
 		$s        = AJCore_Insurance_Store::settings();
 		$p        = AJCore_Insurance_Store::parties();
-		$policies = AJCore_Insurance_Store::policies( $grp );
+		$policies = 'properties' === $grp ? array_merge( AJCore_Insurance_Store::policies( 'ours' ), AJCore_Insurance_Store::policies( 'owners' ) ) : AJCore_Insurance_Store::policies( $grp );
 		$links    = AJCore_Insurance_Links::all();
 		$pending  = array();
 		$db       = AJCore_Insurance_Store::db();
@@ -202,11 +205,74 @@ class AJCore_Insurance_API {
 		$rows = array();
 		$used = array();
 		if ( 'renters' === $grp ) {
+			// One row per property (unit): its tenants together. The row's key is the first tenant's (links and policies
+			// typed in the row file under that tenant); the best policy of any tenant there counts for the household.
 			$by_party = $by( 'party_key' );
+			$homes    = array();
 			foreach ( $p['tenants'] as $t ) {
-				$rows[]                       = $row( (string) $t['key'], (string) $t['name'], (string) $t['email'], (string) $t['property_key'], (string) $t['property_label'], (string) ( $t['kind'] ?? '' ), $by_party[ $t['key'] ] ?? array() );
-				$used[ (string) $t['key'] ] = true;
+				$hk             = '' !== (string) $t['property_key'] ? 'p:' . $t['property_key'] : 't:' . $t['key'];
+				$homes[ $hk ][] = $t;
 			}
+			foreach ( $homes as $list ) {
+				$first  = $list[0];
+				$pols   = array();
+				$people = array();
+				$link   = null;
+				$wait   = 0;
+				foreach ( $list as $t ) {
+					$pols     = array_merge( $pols, $by_party[ $t['key'] ] ?? array() );
+					$people[] = array( 'key' => (string) $t['key'], 'name' => (string) $t['name'], 'email' => (string) $t['email'] );
+					$used[ (string) $t['key'] ] = true;
+					$link     = $link ? $link : ( $links[ $t['key'] ] ?? null );
+					$wait    += (int) ( $pending[ $t['key'] ] ?? 0 );
+				}
+				$emails = array_values( array_unique( array_filter( array_map( static function ( $x ) {
+					return strtolower( trim( $x['email'] ) );
+				}, $people ) ) ) );
+				$r            = $row( (string) $first['key'], implode( ', ', array_column( $people, 'name' ) ), implode( ', ', $emails ), (string) $first['property_key'], (string) $first['property_label'], (string) ( $first['kind'] ?? '' ), $pols );
+				$r['tenants'] = $people;
+				$r['link']    = $link;
+				$r['pending'] = $wait;
+				$rows[]       = $r;
+			}
+		} elseif ( 'properties' === $grp ) {
+			// Every building (AJCore-RA leaves out VO, Alliance, Registered Agent). Ours = owner marked as us in Settings.
+			// Policies by property; a building without one takes its owner's policy filed without a property.
+			$by_prop  = $by( 'property_key' );
+			$by_party = $by( 'party_key' );
+			$owners   = array();
+			foreach ( $p['owners'] as $o ) {
+				$owners[ (string) $o['key'] ] = $o;
+			}
+			foreach ( $p['properties'] as $prop ) {
+				$ok    = (string) ( $prop['owner_key'] ?? '' );
+				$ours  = '' !== $ok && in_array( $ok, $s['our_owners'], true );
+				$owner = $owners[ $ok ] ?? null;
+				$list  = $by_prop[ $prop['key'] ] ?? array();
+				if ( ! $list && $owner ) {
+					$list = array_values( array_filter( $by_party[ $ok ] ?? array(), static function ( $x ) {
+						return '' === (string) $x['property_key'];
+					} ) );
+					foreach ( $list as $x ) {
+						$used[ 'id:' . $x['id'] ] = true;
+					}
+				}
+				foreach ( $list as $x ) {
+					$used[ 'id:' . $x['id'] ] = true;
+				}
+				$r        = $row( $ours ? '' : $ok, $owner ? (string) $owner['name'] : '', $owner && ! $ours ? (string) $owner['email'] : '', (string) $prop['key'], (string) $prop['label'], $ours ? 'ours' : 'owner', $list );
+				$r['grp'] = $ours ? 'ours' : 'owners';
+				$rows[]   = $r;
+			}
+			foreach ( $policies as $pol ) { // company policies, sold buildings, owners without a building in Rentec
+				if ( ! isset( $used[ 'id:' . $pol['id'] ] ) ) {
+					$r             = $row( (string) $pol['party_key'], (string) $pol['party_name'], '', (string) $pol['property_key'], (string) $pol['property_label'], 'ours' === $pol['grp'] && '' === (string) $pol['property_key'] ? 'company' : 'other', array( $pol ) );
+					$r['grp']      = (string) $pol['grp'];
+					$r['detached'] = true;
+					$rows[]        = $r;
+				}
+			}
+			$policies = array(); // placed above
 		} elseif ( 'owners' === $grp ) {
 			$by_party = $by( 'party_key' );
 			foreach ( $p['owners'] as $o ) {
@@ -472,5 +538,16 @@ class AJCore_Insurance_API {
 		$to  = is_array( $b['to'] ?? null ) ? $b['to'] : preg_split( '/[;, ]+/', (string) ( $b['to'] ?? '' ) );
 		$out = AJCore_Insurance_Links::send( (string) ( $b['party_key'] ?? '' ), (array) $to, (string) ( $b['subject'] ?? '' ), (string) ( $b['body'] ?? '' ) );
 		return is_wp_error( $out ) ? $out : rest_ensure_response( array( 'link' => $out ) );
+	}
+
+	/** Find from mail: body apply (bool). */
+	public static function mail_sweep( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		AJCore_Insurance_Store::ensure_schema();
+		$b   = self::body( $req );
+		$out = AJCore_Insurance_Mail::sweep( ! empty( $b['apply'] ) );
+		return is_wp_error( $out ) ? $out : rest_ensure_response( $out );
 	}
 }

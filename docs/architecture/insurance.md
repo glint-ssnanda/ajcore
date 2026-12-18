@@ -101,6 +101,17 @@ Renters screen (user, 2026-12-17): focus on Renters first. Tiles Residential and
 (units under the Suite Clients property "UPOS"); tenants of UPOS_VO, SCPB, Alliance, OPUS, Registered Agent and other commercial
 properties are not listed. Policy #, insurance company, start and end are edited in the cell (a row without a policy gets one
 on the first edit). Later: one merged view instead of the Renters / Owners / Ours / Uploads tabs.
+Renters rows (user, 2026-12-17): one row per property, Property column first, its tenants together; Send link mails every tenant there (comma-separated To), greeting skips FNU/LNU placeholders. Link site must be set (owner or default): Send refuses instead of falling back to this site's address. From = Settings → Insurance From (insurance@intlord.com).
+
+Properties tab (user, 2026-12-17): Owners and Ours merged into one tab, one row per building: every Rentec building except
+VO / Alliance / OPUS VO / Registered Agent / Wozig programs (AJCore-RA `hidden()`); Owner column shows "Us" for owners marked
+ours. A building's policy = policies filed on it, else its owner's policy filed without a property. Company policies (Ours,
+no property) and unknown ones are extra rows. Old /insurance/owners and /insurance/ours redirect here.
+Find from mail (user, 2026-12-17): the insurance@ mailbox (both renters and our own policies) is read by the Mail Pipeline;
+`AJCore_Insurance_Mail::sweep()` turns its parsed facts (landlord / commercial / undecided category, policy-type kinds,
+Rentec property id incl. units -> building, policy #, carrier, term) into building policies: list first, then Apply
+creates new ones or fills empty fields / a newer term. Never cancels. Next: Inbox tab in /insurance, renters from mail,
+AJMCP sweep for emails without a property (task endpoint, purpose insurance-triage), PDF attachments (I003).
 
 ## Open decisions
 

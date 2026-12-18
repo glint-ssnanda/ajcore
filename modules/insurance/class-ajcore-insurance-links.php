@@ -50,14 +50,32 @@ class AJCore_Insurance_Links {
 	}
 
 	/** Domain for a party's link: the site set for its owner (a tenant: the owner of their unit), else the default, else this site. */
-	private static function site_url( $party_key = '' ) {
+	private static function site_url( $party_key = '', $fallback = true ) {
 		$s     = AJCore_Insurance_Store::settings();
 		$party = '' !== (string) $party_key ? AJCore_Insurance_Store::party( (string) $party_key ) : null;
-		$owner = $party ? (string) ( $party['owner_key'] ?? '' ) : '';
+		$owner = $party ? (string) ( $party['owner_key'] ?? ( 'owners' === $party['grp'] ? $party['key'] : '' ) ) : ''; // an owner's own link: its own site
 		if ( '' !== $owner && ! empty( $s['link_sites'][ $owner ] ) ) {
 			return (string) $s['link_sites'][ $owner ];
 		}
-		return '' !== (string) $s['link_site'] ? (string) $s['link_site'] : home_url( '/' );
+		if ( '' !== (string) $s['link_site'] ) {
+			return (string) $s['link_site'];
+		}
+		return $fallback ? home_url( '/' ) : '';
+	}
+
+	/** Why a party has no link site yet (none set for its owner and no default), or '' when it has one. Send refuses then. */
+	private static function site_missing( array $party ) {
+		if ( '' !== self::site_url( (string) $party['key'], false ) ) {
+			return '';
+		}
+		$owner = (string) ( $party['owner_key'] ?? ( 'owners' === $party['grp'] ? $party['key'] : '' ) );
+		$name  = '';
+		foreach ( AJCore_Insurance_Store::parties()['owners'] as $o ) {
+			if ( (string) $o['key'] === $owner ) {
+				$name = (string) $o['name'];
+			}
+		}
+		return 'No link site set' . ( '' !== $name ? ' for ' . $name : '' ) . '. Set it in Settings → Insurance (Owners, or Default link site).';
 	}
 
 	/** Every link, by party key, for the lists: sent_at, send_count, uploaded_at, upload_count, email. */
@@ -80,11 +98,41 @@ class AJCore_Insurance_Links {
 	// ── Email ───────────────────────────────────────────────────────────────────
 
 	/** Tokens for a party's email. {link} is replaced with the URL in the text, and becomes a button in the HTML. */
+	/** First name, skipping Rentec's placeholders (FNU = first name unknown, LNU, NFN, NMN). */
+	private static function first_name( $full ) {
+		foreach ( preg_split( '/\s+/', trim( (string) $full ) ) as $w ) {
+			if ( '' !== $w && ! in_array( strtolower( trim( $w, '.,' ) ), array( 'fnu', 'lnu', 'nfn', 'nmn', 'unknown' ), true ) ) {
+				return trim( $w, ',' );
+			}
+		}
+		return '';
+	}
+
+	/** Everyone the email goes to: a tenant brings every tenant at the same property (renters rows are one per property). */
+	private static function household( array $party ) {
+		$out = array( $party );
+		if ( 'renters' === $party['grp'] && '' !== (string) $party['property_key'] ) {
+			foreach ( AJCore_Insurance_Store::parties()['tenants'] as $t ) {
+				if ( (string) $t['property_key'] === (string) $party['property_key'] && (string) $t['key'] !== (string) $party['key'] ) {
+					$out[] = $t;
+				}
+			}
+		}
+		return $out;
+	}
+
 	private static function tokens( array $party, $url ) {
-		$first = trim( (string) strtok( (string) $party['name'], ' ' ) );
+		$people = self::household( $party );
+		$firsts = array_values( array_unique( array_filter( array_map( static function ( $x ) {
+			return self::first_name( $x['name'] );
+		}, $people ) ) ) );
+		$last   = array_pop( $firsts );
+		$names  = $firsts ? implode( ', ', $firsts ) . ' and ' . $last : (string) $last;
 		return array(
-			'{name}'     => '' !== $first ? $first : 'there',
-			'{fullname}' => (string) $party['name'],
+			'{name}'     => '' !== $names ? $names : 'there',
+			'{fullname}' => implode( ', ', array_map( static function ( $x ) {
+				return (string) $x['name'];
+			}, $people ) ),
 			'{property}' => '' !== (string) $party['property_label'] ? (string) $party['property_label'] : 'your property',
 			'{link}'     => $url,
 			'{days}'     => (string) (int) AJCore_Insurance_Store::settings()['link_days'],
@@ -108,7 +156,8 @@ class AJCore_Insurance_Links {
 		$grp  = 'owners' === $party['grp'] ? 'owners' : 'renters';
 		return array(
 			'party'      => $party,
-			'to'         => array_values( array_filter( preg_split( '/[;, ]+/', strtolower( (string) $party['email'] ) ), 'is_email' ) ),
+			'to'         => self::household_emails( $party ),
+			'warning'    => self::site_missing( $party ),
 			'subject'    => strtr( (string) $s[ 'subject_' . $grp ], $tok ),
 			'body'       => strtr( (string) $s[ 'body_' . $grp ], $tok ),
 			'url'        => $url,
@@ -116,6 +165,14 @@ class AJCore_Insurance_Links {
 			'from_name'  => (string) $s['from_name'],
 			'last'       => $link ? array( 'sent_at' => $link->sent_at, 'sent_by' => $link->sent_by, 'send_count' => (int) $link->send_count, 'uploaded_at' => $link->uploaded_at ) : null,
 		);
+	}
+
+	/** The party's email(s); for a tenant, every tenant at the same property. */
+	private static function household_emails( array $party ) {
+		$raw = array_map( static function ( $x ) {
+			return (string) $x['email'];
+		}, self::household( $party ) );
+		return array_values( array_unique( array_filter( preg_split( '/[;, ]+/', strtolower( implode( ',', $raw ) ) ), 'is_email' ) ) );
 	}
 
 	/**
@@ -137,6 +194,10 @@ class AJCore_Insurance_Links {
 		$body    = trim( sanitize_textarea_field( (string) $body ) );
 		if ( '' === $subject || '' === $body ) {
 			return new WP_Error( 'ajcore_insurance_text', 'Subject and message are required.', array( 'status' => 400 ) );
+		}
+		$missing = self::site_missing( $party );
+		if ( '' !== $missing ) {
+			return new WP_Error( 'ajcore_insurance_site', $missing, array( 'status' => 400 ) );
 		}
 		$db   = AJCore_Insurance_Store::db();
 		$link = self::link_for( $party_key );
