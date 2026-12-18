@@ -1152,6 +1152,79 @@ class AJForms {
 		return wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 	}
 
+	/**
+	 * Help for people who land on the client portal login but cannot get in, and for new
+	 * clients who have no portal account yet. Shown under the login form when the login
+	 * was reached from the portal (redirect_to points there), and inside the portal when
+	 * a logged-in account has no active portal access.
+	 */
+	private function render_portal_access_help_html( $logged_in = false ) {
+		$contact     = $this->get_portal_support_contact();
+		$contact_url = apply_filters( 'ajcore_portal_help_contact_url', $this->get_portal_help_contact_url() );
+		$phone       = isset( $contact['phone'] ) ? (string) $contact['phone'] : '';
+		$tel_href    = isset( $contact['tel_href'] ) ? (string) $contact['tel_href'] : '';
+
+		ob_start();
+		?>
+		<div class="ajcore-portal-help" style="box-sizing:border-box;padding:16px 18px;border:1px solid #dbe7f5;border-radius:16px;background:rgba(255,255,255,.94);color:#334155;font-size:14px;line-height:1.55;text-align:left;">
+			<p style="margin:0 0 8px;">
+				<strong><?php esc_html_e( 'Locked out?', 'ajforms' ); ?></strong>
+				<?php if ( $logged_in ) : ?>
+					<?php esc_html_e( 'You may be signed in with a different email address than the one on your client account. Log out and try that address, or reset your password from the login page.', 'ajforms' ); ?>
+				<?php else : ?>
+					<?php
+						printf(
+							/* translators: %s: link to reset the password */
+							esc_html__( 'Use the email address on your client account. If you forgot your password, %s. If you no longer have access to that email address, contact us and we will update it.', 'ajforms' ),
+							'<a href="' . esc_url( wp_lostpassword_url( $this->get_customer_portal_url() ) ) . '">' . esc_html__( 'reset it here', 'ajforms' ) . '</a>'
+						);
+					?>
+				<?php endif; ?>
+			</p>
+			<p style="margin:0 0 8px;">
+				<strong><?php esc_html_e( 'New client?', 'ajforms' ); ?></strong>
+				<?php esc_html_e( 'You do not need a portal account to order. Portal access is set up for you after you become a client, using the email address from your order.', 'ajforms' ); ?>
+			</p>
+			<p style="margin:0;">
+				<?php
+					printf(
+						/* translators: 1: link to the contact page, 2: phone number link */
+						esc_html__( 'Still stuck? %1$s or call/text %2$s.', 'ajforms' ),
+						'<a href="' . esc_url( $contact_url ) . '">' . esc_html__( 'Contact us', 'ajforms' ) . '</a>',
+						'' !== $tel_href && '' !== $phone ? '<a href="tel:' . esc_attr( $tel_href ) . '">' . esc_html( $phone ) . '</a>' : esc_html( $phone )
+					);
+				?>
+			</p>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/** Default contact URL for portal help: the site's contact page when one exists. */
+	private function get_portal_help_contact_url() {
+		foreach ( array( 'contact', 'contact-us', 'email-us' ) as $slug ) {
+			$page = get_page_by_path( $slug );
+			if ( $page && 'publish' === $page->post_status ) {
+				return get_permalink( $page );
+			}
+		}
+		return home_url( '/' );
+	}
+
+	/** Portal help under the login form, only when the login leads back to the portal. */
+	public function render_portal_login_help() {
+		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only, no state change.
+		if ( '' === $redirect_to ) {
+			return;
+		}
+		$portal_path   = trim( (string) wp_parse_url( $this->get_customer_portal_url(), PHP_URL_PATH ), '/' );
+		$redirect_path = trim( (string) wp_parse_url( $redirect_to, PHP_URL_PATH ), '/' );
+		if ( '' === $portal_path || $redirect_path !== $portal_path ) {
+			return;
+		}
+		echo $this->render_portal_access_help_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper.
+	}
+
 	public function enqueue_custom_login_styles() {
 		$logo_url = $this->get_custom_login_logo_url();
 		?>
@@ -1279,6 +1352,14 @@ class AJForms {
 			}
 			body.login .language-switcher select {
 				border-radius: 10px;
+			}
+			body.login .ajcore-portal-help {
+				width: min(420px, calc(100vw - 32px));
+				margin: 18px auto 40px;
+			}
+			body.login .ajcore-portal-help a {
+				color: #2563eb;
+				font-weight: 700;
 			}
 		</style>
 		<?php
@@ -6670,6 +6751,7 @@ class AJForms {
 			?>
 			<div class="aj-customer-portal aj-customer-portal-login">
 				<p><?php esc_html_e( 'Your client portal access is not active for this account.', 'ajforms' ); ?></p>
+				<?php echo $this->render_portal_access_help_html( true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 				<p><a class="button" href="<?php echo esc_url( wp_logout_url( home_url( '/' ) ) ); ?>"><?php esc_html_e( 'Log Out', 'ajforms' ); ?></a></p>
 			</div>
 			<?php
