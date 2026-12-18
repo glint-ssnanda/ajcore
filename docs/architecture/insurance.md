@@ -97,6 +97,11 @@ Later
 23. [ ] Post a dated Rentec message on the tenant when a policy is confirmed. Rentec's v3 API cannot store policy data.
 24. [ ] AJOpsiOS: suggest a scope and ask first.
 
+Renters screen (user, 2026-12-17): focus on Renters first. Tiles Residential and Commercial; commercial = UPOS suites only
+(units under the Suite Clients property "UPOS"); tenants of UPOS_VO, SCPB, Alliance, OPUS, Registered Agent and other commercial
+properties are not listed. Policy #, insurance company, start and end are edited in the cell (a row without a policy gets one
+on the first edit). Later: one merged view instead of the Renters / Owners / Ours / Uploads tabs.
+
 ## Open decisions
 
 1. ~~Upload-link domain~~: decided 2026-12-17, per property owner (a tenant gets their unit owner's site), set in Settings; relayed to the Master, which stores the files. Each domain must run AJCore with the shared DB.
