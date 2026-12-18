@@ -1079,6 +1079,7 @@ class AJForms {
 		add_shortcode( 'ajforms', array( $this, 'render_form_shortcode' ) );
 		add_shortcode( 'ajcore_products', array( $this, 'render_products_shortcode' ) );
 		add_shortcode( 'ajcore_product', array( $this, 'render_single_product_shortcode' ) );
+		add_shortcode( 'ajcore_price', array( $this, 'render_price_shortcode' ) );
 		add_shortcode( 'aj_customer_portal', array( $this, 'render_customer_portal_shortcode' ) );
 		add_filter( 'login_redirect', array( $this, 'filter_login_redirect' ), 999999, 3 );
 		add_filter( 'show_admin_bar', array( $this, 'filter_show_admin_bar' ) );
@@ -1086,6 +1087,7 @@ class AJForms {
 		add_filter( 'wp_mail_from_name', array( $this, 'filter_wp_mail_from_name' ) );
 		add_filter( 'retrieve_password_notification_email', array( $this, 'filter_wp_password_reset_email' ), 10, 4 );
 		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_custom_login_styles' ) );
+		add_action( 'login_footer', array( $this, 'render_portal_login_help' ) );
 		add_filter( 'login_headerurl', array( $this, 'filter_login_header_url' ) );
 		add_filter( 'login_headertext', array( $this, 'filter_login_header_text' ) );
 		add_action( 'init', array( $this, 'maybe_create_customer_portal_page' ) );
@@ -1148,6 +1150,88 @@ class AJForms {
 
 	public function filter_login_header_text( $text ) {
 		return wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+	}
+
+	/**
+	 * Help for people who land on the client portal login but cannot get in, and for new
+	 * clients who have no portal account yet. Shown under the login form when the login
+	 * was reached from the portal (redirect_to points there), and inside the portal when
+	 * a logged-in account has no active portal access.
+	 */
+	private function render_portal_access_help_html( $logged_in = false ) {
+		$contact     = $this->get_portal_support_contact();
+		$contact_url = apply_filters( 'ajcore_portal_help_contact_url', $this->get_portal_help_contact_url() );
+		// Only a phone set for this site: the built-in fallback number belongs to another business.
+		$settings    = function_exists( 'ajforms_get_settings' ) ? ajforms_get_settings() : array();
+		$has_phone   = ! empty( $settings['portal_support_phone'] );
+		$phone       = $has_phone && isset( $contact['phone'] ) ? (string) $contact['phone'] : '';
+		$tel_href    = $has_phone && isset( $contact['tel_href'] ) ? (string) $contact['tel_href'] : '';
+
+		ob_start();
+		?>
+		<div class="ajcore-portal-help" style="box-sizing:border-box;padding:16px 18px;border:1px solid #dbe7f5;border-radius:16px;background:rgba(255,255,255,.94);color:#334155;font-size:14px;line-height:1.55;text-align:left;">
+			<p style="margin:0 0 8px;">
+				<strong><?php esc_html_e( 'Locked out?', 'ajforms' ); ?></strong>
+				<?php if ( $logged_in ) : ?>
+					<?php esc_html_e( 'You may be signed in with a different email address than the one on your client account. Log out and try that address, or reset your password from the login page.', 'ajforms' ); ?>
+				<?php else : ?>
+					<?php
+						printf(
+							/* translators: %s: link to reset the password */
+							esc_html__( 'Use the email address on your client account. If you forgot your password, %s. If you no longer have access to that email address, contact us and we will update it.', 'ajforms' ),
+							'<a href="' . esc_url( wp_lostpassword_url( $this->get_customer_portal_url() ) ) . '">' . esc_html__( 'reset it here', 'ajforms' ) . '</a>'
+						);
+					?>
+				<?php endif; ?>
+			</p>
+			<p style="margin:0 0 8px;">
+				<strong><?php esc_html_e( 'New client?', 'ajforms' ); ?></strong>
+				<?php esc_html_e( 'Portal access is set up by us, using the email address on your client account. Contact us if you need it.', 'ajforms' ); ?>
+			</p>
+			<p style="margin:0;">
+				<?php
+					$contact_link = '<a href="' . esc_url( $contact_url ) . '">' . esc_html__( 'Contact us', 'ajforms' ) . '</a>';
+					if ( '' !== $phone && '' !== $tel_href ) {
+						printf(
+							/* translators: 1: link to the contact page, 2: phone number link */
+							esc_html__( 'Still stuck? %1$s or call/text %2$s.', 'ajforms' ),
+							$contact_link, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+							'<a href="tel:' . esc_attr( $tel_href ) . '">' . esc_html( $phone ) . '</a>'
+						);
+					} else {
+						/* translators: %s: link to the contact page */
+						printf( esc_html__( 'Still stuck? %s.', 'ajforms' ), $contact_link ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+					}
+				?>
+			</p>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/** Default contact URL for portal help: the site's contact page when one exists. */
+	private function get_portal_help_contact_url() {
+		foreach ( array( 'contact', 'contact-us', 'email-us' ) as $slug ) {
+			$page = get_page_by_path( $slug );
+			if ( $page && 'publish' === $page->post_status ) {
+				return get_permalink( $page );
+			}
+		}
+		return home_url( '/' );
+	}
+
+	/** Portal help under the login form, only when the login leads back to the portal. */
+	public function render_portal_login_help() {
+		$redirect_to = isset( $_REQUEST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_REQUEST['redirect_to'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only, no state change.
+		if ( '' === $redirect_to ) {
+			return;
+		}
+		$portal_path   = trim( (string) wp_parse_url( $this->get_customer_portal_url(), PHP_URL_PATH ), '/' );
+		$redirect_path = trim( (string) wp_parse_url( $redirect_to, PHP_URL_PATH ), '/' );
+		if ( '' === $portal_path || $redirect_path !== $portal_path ) {
+			return;
+		}
+		echo $this->render_portal_access_help_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper.
 	}
 
 	public function enqueue_custom_login_styles() {
@@ -1277,6 +1361,14 @@ class AJForms {
 			}
 			body.login .language-switcher select {
 				border-radius: 10px;
+			}
+			body.login .ajcore-portal-help {
+				width: min(420px, calc(100vw - 32px));
+				margin: 18px auto 40px;
+			}
+			body.login .ajcore-portal-help a {
+				color: #2563eb;
+				font-weight: 700;
 			}
 		</style>
 		<?php
@@ -6668,6 +6760,7 @@ class AJForms {
 			?>
 			<div class="aj-customer-portal aj-customer-portal-login">
 				<p><?php esc_html_e( 'Your client portal access is not active for this account.', 'ajforms' ); ?></p>
+				<?php echo $this->render_portal_access_help_html( true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 				<p><a class="button" href="<?php echo esc_url( wp_logout_url( home_url( '/' ) ) ); ?>"><?php esc_html_e( 'Log Out', 'ajforms' ); ?></a></p>
 			</div>
 			<?php
@@ -10573,6 +10666,110 @@ class AJForms {
 		return $html;
 	}
 
+	/**
+	 * [ajcore_price product="slug"] current in-shop price inline; period="no" drops the
+	 * suffix; unknown/ambiguous renders an HTML comment only.
+	 */
+	public function render_price_shortcode( $atts ) {
+		$atts = shortcode_atts( array( 'product' => '', 'price_id' => '', 'period' => 'yes' ), $atts, 'ajcore_price' );
+		$slug = sanitize_title( (string) $atts['product'] );
+		$price_id = sanitize_text_field( (string) $atts['price_id'] );
+		if ( '' === $slug && '' === $price_id ) { return '<!-- ajcore_price: set product="slug" -->'; }
+		$catalog = function_exists( 'ajcore_product_catalog_get' ) ? ajcore_product_catalog_get() : null;
+		$matches = array();
+		foreach ( $this->get_public_stripe_prices() as $price ) {
+			if ( ! is_array( $price ) || empty( $price['id'] ) || ! isset( $price['amount'], $price['currency'] ) ) { continue; }
+			if ( '' !== $price_id ) { if ( (string) $price['id'] === $price_id ) { $matches[] = $price; } continue; }
+			$slugs = array();
+			if ( function_exists( 'ajcore_product_catalog_page_slug' ) ) { $slugs[] = ajcore_product_catalog_page_slug( $price ); }
+			$page_id = $catalog && isset( $catalog['pages'][ (string) $price['id'] ] ) ? absint( $catalog['pages'][ (string) $price['id'] ] ) : 0;
+			if ( $page_id && 'publish' === get_post_status( $page_id ) ) { $slugs[] = (string) get_post_field( 'post_name', $page_id ); }
+			if ( in_array( $slug, array_filter( $slugs ), true ) ) { $matches[] = $price; }
+		}
+		if ( empty( $matches ) ) { return '<!-- ajcore_price: unknown product -->'; }
+		$first = $matches[0];
+		foreach ( $matches as $match ) {
+			if ( (float) $match['amount'] !== (float) $first['amount'] || strtolower( (string) $match['currency'] ) !== strtolower( (string) $first['currency'] ) || (string) ( $match['recurring_interval'] ?? '' ) !== (string) ( $first['recurring_interval'] ?? '' ) || (int) ( $match['recurring_interval_count'] ?? 1 ) !== (int) ( $first['recurring_interval_count'] ?? 1 ) ) {
+				return '<!-- ajcore_price: ambiguous product, use price_id -->';
+			}
+		}
+		$show_period = in_array( strtolower( (string) $atts['period'] ), array( '1', 'yes', 'true', 'on' ), true );
+		$interval = $show_period && ! empty( $first['recurring_interval'] ) ? sanitize_key( (string) $first['recurring_interval'] ) : '';
+		return '<span class="ajcore-price">' . $this->format_shop_price_html( $first['amount'], $first['currency'], $interval, ! empty( $first['recurring_interval_count'] ) ? $first['recurring_interval_count'] : 1 ) . '</span>';
+	}
+
+	/** Due-today total (incl. required add-on), renewal price, and government-fees note for a product card. */
+	private function render_product_price_breakdown_html( $price, $required_price = null, $show_fees_note = true, $required_missing = false ) {
+		if ( ! is_array( $price ) || ! isset( $price['amount'], $price['currency'] ) ) {
+			return '';
+		}
+		$money = function ( $amount, $currency, $interval = '', $interval_count = 1 ) {
+			return wp_strip_all_tags( $this->format_shop_price_html( $amount, $currency, $interval, $interval_count ) );
+		};
+		$parts = array( $price );
+		if ( is_array( $required_price ) && isset( $required_price['amount'], $required_price['currency'] ) ) {
+			$parts[] = $required_price;
+		}
+		$currency = strtolower( (string) $price['currency'] );
+		$same_currency = true;
+		$due_today = 0.0;
+		$renewals = array();
+		foreach ( $parts as $part ) {
+			if ( strtolower( (string) $part['currency'] ) !== $currency ) {
+				$same_currency = false;
+			}
+			$due_today += (float) $part['amount'];
+			if ( ! empty( $part['recurring_interval'] ) ) {
+				$interval = sanitize_key( (string) $part['recurring_interval'] );
+				$count = max( 1, (int) ( $part['recurring_interval_count'] ?? 1 ) );
+				$key = $count . '|' . $interval;
+				if ( ! isset( $renewals[ $key ] ) ) {
+					$renewals[ $key ] = array( 'amount' => 0.0, 'interval' => $interval, 'count' => $count );
+				}
+				$renewals[ $key ]['amount'] += (float) $part['amount'];
+			}
+		}
+		$html = '';
+		if ( ! $required_missing && $same_currency && ( count( $parts ) > 1 || ! empty( $renewals ) ) ) {
+			/* translators: %s: total due today */
+			$text = sprintf( esc_html__( 'Due today %s', 'ajforms' ), $money( $due_today, $price['currency'] ) );
+			if ( ! empty( $renewals ) ) {
+				$renewal_amounts = array();
+				foreach ( $renewals as $renewal ) {
+					$renewal_amounts[] = $money( $renewal['amount'], $price['currency'], $renewal['interval'], $renewal['count'] );
+				}
+				/* translators: %s: renewal price, e.g. $60/month */
+				$text .= ' · ' . sprintf( esc_html__( 'Renews at %s', 'ajforms' ), implode( ' + ', $renewal_amounts ) );
+			}
+			$html .= '<div class="ajcore-product-due">' . esc_html( $text ) . '</div>';
+		}
+		if ( $show_fees_note && ! empty( $price['product_metadata']['state_fees_note'] ) && is_scalar( $price['product_metadata']['state_fees_note'] ) ) {
+			$fees_note = trim( (string) $price['product_metadata']['state_fees_note'] );
+			if ( '' !== $fees_note ) {
+				$html .= '<div class="ajcore-product-fees">' . esc_html( $fees_note ) . '</div>';
+			}
+		}
+		return $html;
+	}
+
+	/** Inline SVG checkout trust badges; no external assets. Stripe badge only when Stripe is configured. */
+	private function render_checkout_trust_badges_html() {
+		$stripe_settings = $this->get_stripe_settings();
+		$stripe_configured = ! empty( $stripe_settings['publishable_key'] ) && ! empty( $stripe_settings['secret_key'] ) && '' === $this->get_stripe_mode_blocking_error( $stripe_settings );
+		$badge_style = 'display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#475569;line-height:1.35;';
+		$icon_style = 'width:16px;height:16px;flex:0 0 auto;color:#2563eb;';
+		$badges = array();
+		$lock_svg = '<svg style="' . $icon_style . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>';
+		$badges[] = '<span style="' . $badge_style . '">' . $lock_svg . esc_html__( 'Secure checkout', 'ajforms' ) . '</span>';
+		if ( $stripe_configured ) {
+			$shield_svg = '<svg style="' . $icon_style . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"></path><path d="M9 12l2 2 4-4"></path></svg>';
+			$badges[] = '<span style="' . $badge_style . '">' . $shield_svg . esc_html__( 'Payments processed by Stripe', 'ajforms' ) . '</span>';
+		}
+		$card_svg = '<svg style="' . $icon_style . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="6" width="18" height="13" rx="2"></rect><path d="M3 10h18"></path></svg>';
+		$badges[] = '<span style="' . $badge_style . '">' . $card_svg . esc_html__( 'Card details are not stored on this site', 'ajforms' ) . '</span>';
+		return '<div class="ajcore-checkout-trust" style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:12px 0 4px;">' . implode( '', $badges ) . '</div>';
+	}
+
 	public function render_products_shortcode( $atts ) {
 		$atts = shortcode_atts(
 			array(
@@ -10631,6 +10828,12 @@ class AJForms {
 		foreach ( $prices as $public_price ) {
 			if ( is_array( $public_price ) && ! empty( $public_price['id'] ) ) {
 				$public_price_map[ $public_price['id'] ] = $public_price;
+			}
+		}
+		// Required add-ons may be unlisted; make every public price resolvable.
+		foreach ( $this->get_public_stripe_prices() as $public_price ) {
+			if ( ! empty( $public_price['id'] ) && ! isset( $public_price_map[ (string) $public_price['id'] ] ) ) {
+				$public_price_map[ (string) $public_price['id'] ] = $public_price;
 			}
 		}
 
@@ -10997,6 +11200,7 @@ class AJForms {
 											data-currency="<?php echo esc_attr( strtolower( $option_currency ) ); ?>"
 											data-recurring-interval="<?php echo esc_attr( $option_interval ); ?>"
 											data-price-html="<?php echo esc_attr( $this->format_shop_price_html( $option_amount, $option_currency, $option_interval, ! empty( $option['recurring_interval_count'] ) ? $option['recurring_interval_count'] : 1 ) ); ?>"
+											data-breakdown-html="<?php echo esc_attr( $this->render_product_price_breakdown_html( $option, '' !== $option_required && isset( $public_price_map[ $option_required ] ) ? $public_price_map[ $option_required ] : null, ! $is_single, '' === $option_required && ( ! empty( $option['requires_price_id'] ) || ! empty( $option['requires_product_name'] ) ) ) ); ?>"
 											data-price-label="<?php echo esc_attr( $option_currency . ' ' . number_format_i18n( $option_amount, 2 ) . ( '' !== $option_interval ? ' ' . sprintf( __( 'Per %s', 'ajforms' ), $option_interval ) : '' ) ); ?>"
 											data-required-price-id="<?php echo esc_attr( $option_required ); ?>"
 											data-required-product-name="<?php echo esc_attr( $option_req_name ); ?>"
@@ -11011,6 +11215,7 @@ class AJForms {
 						<?php endif; ?>
 						<?php if ( $show_price ) : ?>
 							<div class="ajcore-product-price" aria-label="<?php echo esc_attr( $price_label ); ?>"><?php echo wp_kses_post( $this->format_shop_price_html( $price['amount'], $price['currency'], ! empty( $price['recurring_interval'] ) ? $price['recurring_interval'] : '', ! empty( $price['recurring_interval_count'] ) ? $price['recurring_interval_count'] : 1 ) ); ?></div>
+							<div class="ajcore-product-breakdown"><?php echo wp_kses_post( $this->render_product_price_breakdown_html( $price, '' !== $required_price_id && isset( $public_price_map[ $required_price_id ] ) ? $public_price_map[ $required_price_id ] : null, ! $is_single, '' === $required_price_id && ( ! empty( $price['requires_price_id'] ) || ! empty( $price['requires_product_name'] ) ) ) ); ?></div>
 						<?php endif; ?>
 						<?php if ( $show_button && '' !== $single_handoff_url ) : ?>
 							<a
@@ -11075,6 +11280,7 @@ class AJForms {
 					<div class="ajcore-cart-total" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:22px;font-weight:800;color:#111827;"></div>
 					<div class="ajcore-cart-agreements ajcore-cart-aside-agreements" hidden></div>
 					<button type="button" class="ajcore-cart-checkout" disabled style="margin-top:16px;background:#0f7ac6;color:#fff;border:0;border-radius:10px;padding:13px 20px;font-weight:800;cursor:pointer;"><?php esc_html_e( 'Checkout', 'ajforms' ); ?></button>
+						<?php echo $this->render_checkout_trust_badges_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 					<p class="ajcore-cart-message" style="display:none;margin:12px 0 0;color:#b32d2e;"></p>
 				</aside>
 				<div class="ajcore-cart-modal" aria-hidden="true" role="dialog" aria-modal="true" aria-label="<?php echo esc_attr__( 'Review cart', 'ajforms' ); ?>">
@@ -11098,6 +11304,7 @@ class AJForms {
 								<button type="button" class="ajcore-cart-modal-clear"><?php esc_html_e( 'Clear Cart', 'ajforms' ); ?></button>
 								<button type="button" class="ajcore-cart-modal-checkout" disabled><?php esc_html_e( 'Checkout', 'ajforms' ); ?></button>
 							</div>
+							<?php echo $this->render_checkout_trust_badges_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the helper. ?>
 						</div>
 						<div class="ajcore-cart-embedded-checkout" hidden>
 							<div class="ajcore-cart-embedded-summary"></div>
@@ -12213,6 +12420,10 @@ class AJForms {
 			.ajcore-products-wrap :is(.ajcore-product-add,.ajcore-product-buy,.ajcore-product-handoff){display:block!important;width:100%;box-sizing:border-box;text-align:center;padding:13px 18px!important;border-radius:10px!important;font-size:15px}
 			.ajcore-products-wrap :is(.ajcore-product-add,.ajcore-product-buy,.ajcore-product-handoff):hover{filter:brightness(1.07)}
 			.ajcore-product-requires{margin:0 0 6px;color:#dc2626;font-size:17px;font-weight:800;line-height:1.3}
+			.ajcore-product-breakdown{margin:-6px 0 12px;display:grid;gap:4px}
+			.ajcore-product-breakdown:empty{display:none}
+			.ajcore-product-due{font-size:15px;font-weight:700;color:#334155;line-height:1.4}
+			.ajcore-product-fees{font-size:13px;color:#64748b;line-height:1.45}
 			.ajcore-product-image{display:block;width:100%;height:150px;object-fit:cover;border-radius:10px;margin:-4px 0 14px;background:#f1f5f9}
 			.ajcore-product-detail-open{align-self:flex-start;margin:0 0 10px;padding:0;border:0;background:none;color:var(--ajp-accent,#0f7ac6);font-weight:700;font-size:15px;cursor:pointer}
 			.ajcore-product-detail-open::after{content:" →"}
@@ -12332,6 +12543,8 @@ class AJForms {
 				card.dataset.dependencyNote = input.dataset.dependencyNote || '';
 				const price = card.querySelector('.ajcore-product-price');
 				if (price) { price.innerHTML = input.dataset.priceHtml || ''; } // server-built, escaped markup
+				const breakdown = card.querySelector('.ajcore-product-breakdown');
+				if (breakdown) { breakdown.innerHTML = input.dataset.breakdownHtml || ''; }
 				const buy = card.querySelector('.ajcore-product-buy');
 				if (buy) {
 					buy.dataset.priceId = input.value;
