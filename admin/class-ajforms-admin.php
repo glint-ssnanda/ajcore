@@ -15182,7 +15182,7 @@ class AJForms_Admin {
 			'ra_authorization_from_name'     => isset( $_POST['ra_authorization_from_name'] ) ? sanitize_text_field( wp_unslash( $_POST['ra_authorization_from_name'] ) ) : '',
 			'zoho_mail_client_id'            => isset( $_POST['zoho_mail_client_id'] ) ? sanitize_text_field( wp_unslash( $_POST['zoho_mail_client_id'] ) ) : '',
 			'zoho_mail_client_secret'        => isset( $_POST['zoho_mail_client_secret'] ) ? sanitize_text_field( wp_unslash( $_POST['zoho_mail_client_secret'] ) ) : '',
-			'zoho_mail_account_email'        => isset( $_POST['zoho_mail_account_email'] ) ? sanitize_email( wp_unslash( $_POST['zoho_mail_account_email'] ) ) : 'agent@ncllcagents.com',
+			'zoho_mail_account_email'        => isset( $_POST['zoho_mail_account_email'] ) ? sanitize_email( wp_unslash( $_POST['zoho_mail_account_email'] ) ) : '',
 			'zoho_mail_org_id'               => isset( $_POST['zoho_mail_org_id'] ) ? sanitize_text_field( wp_unslash( $_POST['zoho_mail_org_id'] ) ) : '',
 			'zoho_mail_group_id'             => isset( $_POST['zoho_mail_group_id'] ) ? sanitize_text_field( wp_unslash( $_POST['zoho_mail_group_id'] ) ) : '',
 			'zoho_mail_data_center'          => isset( $_POST['zoho_mail_data_center'] ) && in_array( sanitize_key( wp_unslash( $_POST['zoho_mail_data_center'] ) ), array( 'com', 'eu', 'in', 'com.au', 'jp' ), true ) ? sanitize_key( wp_unslash( $_POST['zoho_mail_data_center'] ) ) : 'com',
@@ -15203,7 +15203,10 @@ class AJForms_Admin {
 			'cloudflare_api_token'           => isset( $_POST['cloudflare_api_token'] ) ? sanitize_text_field( wp_unslash( $_POST['cloudflare_api_token'] ) ) : '',
 			'cloudflare_account_id'          => isset( $_POST['cloudflare_account_id'] ) ? sanitize_text_field( wp_unslash( $_POST['cloudflare_account_id'] ) ) : '',
 			'cloudflare_zone_id'             => isset( $_POST['cloudflare_zone_id'] ) ? sanitize_text_field( wp_unslash( $_POST['cloudflare_zone_id'] ) ) : '',
-			'webhook_url'                    => isset( $_POST['webhook_url'] ) ? esc_url_raw( wp_unslash( $_POST['webhook_url'] ) ) : '',
+			'webhook_url' => isset( $_POST['webhook_url'] ) ? esc_url_raw( wp_unslash( $_POST['webhook_url'] ) ) : '',
+			'ajcore_ops_url' => isset( $_POST['ajcore_ops_url'] ) ? esc_url_raw( wp_unslash( $_POST['ajcore_ops_url'] ) ) : '',
+			'portal_support_phone' => isset( $_POST['portal_support_phone'] ) ? sanitize_text_field( wp_unslash( $_POST['portal_support_phone'] ) ) : '',
+			'portal_support_email' => isset( $_POST['portal_support_email'] ) ? sanitize_email( wp_unslash( $_POST['portal_support_email'] ) ) : '',
 			'asana_enabled'                  => isset( $_POST['asana_enabled'] ) ? '1' : '0',
 			'asana_personal_access_token'    => isset( $_POST['asana_personal_access_token'] ) ? sanitize_text_field( wp_unslash( $_POST['asana_personal_access_token'] ) ) : '',
 			'asana_workspace_gid'            => isset( $_POST['asana_workspace_gid'] ) ? sanitize_text_field( wp_unslash( $_POST['asana_workspace_gid'] ) ) : '',
@@ -15312,7 +15315,7 @@ class AJForms_Admin {
 		$settings['stripe_secret_key']      = isset( $settings[ $active_stripe_prefix . '_secret_key' ] ) ? $settings[ $active_stripe_prefix . '_secret_key' ] : '';
 
 		$section_keys = array(
-			'general'      => array( 'default_notification_email', 'default_notification_subject', 'default_notifications_enabled', 'default_from_name', 'default_reply_to_mode', 'default_success_message', 'validation_mode', 'require_unique_form_names' ),
+			'general' => array( 'portal_support_phone', 'portal_support_email', 'default_notification_email', 'default_notification_subject', 'default_notifications_enabled', 'default_from_name', 'default_reply_to_mode', 'default_success_message', 'validation_mode', 'require_unique_form_names' ),
 			// The 20 university_* keys are deliberately NOT listed here (or under any other section) —
 			// they're preserved by their own dedicated loop above instead of this section-scoped
 			// restore, since they're only ever posted from this tab and only when
@@ -15325,7 +15328,7 @@ class AJForms_Admin {
 			'email-templates' => array( 'wp_password_reset_mail_profile', 'wp_welcome_mail_profile', 'wp_service_status_mail_profile', 'lead_followup_mail_profile', 'ra_authorization_mail_profile', 'wp_email_templates_enabled', 'enable_university_brand_templates', 'wp_password_reset_subject', 'wp_welcome_email_subject', 'wp_service_status_subject', 'lead_followup_email_subject', 'wp_password_reset_heading', 'wp_password_reset_body', 'wp_welcome_heading', 'wp_welcome_body', 'wp_service_status_heading', 'wp_service_status_body', 'lead_followup_heading', 'lead_followup_body', 'wp_password_reset_from_email', 'wp_password_reset_from_name', 'wp_welcome_from_email', 'wp_welcome_from_name', 'wp_service_status_from_email', 'wp_service_status_from_name', 'lead_followup_from_email', 'lead_followup_from_name', 'ra_authorization_subject', 'ra_authorization_heading', 'ra_authorization_body', 'ra_authorization_address', 'ra_authorization_from_email', 'ra_authorization_from_name', 'email_footer_address' ),
 			'spam'         => array( 'honeypot_enabled', 'content_filter_block_non_latin', 'content_filter_block_links', 'content_filter_blocked_email_domains', 'spam_challenge_provider', 'recaptcha_site_key', 'recaptcha_secret_key', 'hcaptcha_site_key', 'hcaptcha_secret_key', 'turnstile_site_key', 'turnstile_secret_key', 'cloudflare_api_token', 'cloudflare_account_id', 'cloudflare_zone_id' ),
 			'email'        => array( 'mail_mode', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_auth', 'smtp_username', 'smtp_password', 'smtp_envelope_from_username', 'smtp_label', 'smtp2_label', 'smtp2_host', 'smtp2_port', 'smtp2_encryption', 'smtp2_auth', 'smtp2_username', 'smtp2_password', 'smtp2_envelope_from_username', 'smtp_from_email', 'smtp_from_name', 'smtp2_from_email', 'smtp2_from_name', 'sendfox_api_key', 'sendfox_from_email', 'sendfox_from_name', 'mail_default_profile' ),
-			'integrations' => array( 'webhook_url', 'asana_enabled', 'asana_personal_access_token', 'asana_workspace_gid', 'asana_project_gid' ),
+			'integrations' => array( 'webhook_url', 'ajcore_ops_url', 'asana_enabled', 'asana_personal_access_token', 'asana_workspace_gid', 'asana_project_gid' ),
 			'payments'     => array( 'stripe_mode', 'stripe_sandbox_publishable_key', 'stripe_sandbox_secret_key', 'stripe_live_publishable_key', 'stripe_live_secret_key', 'stripe_publishable_key', 'stripe_secret_key', 'stripe_products_mode', 'stripe_selected_prices', 'stripe_late_fees_enabled', 'stripe_late_fee_type', 'stripe_late_fee_amount', 'stripe_late_fee_grace_days', 'stripe_late_fee_due_days' ),
 			'inbox'        => array( 'zoho_mail_client_id', 'zoho_mail_client_secret', 'zoho_mail_account_email', 'zoho_mail_org_id', 'zoho_mail_group_id', 'zoho_mail_data_center' ),
 		);
@@ -29973,8 +29976,8 @@ class AJForms_Admin {
 					</div>
 					<div class="ajforms-settings-field">
 						<label for="chat_text_number"><?php esc_html_e( 'Text number', 'ajforms' ); ?></label>
-						<input type="text" name="chat_text_number" id="chat_text_number" value="<?php echo esc_attr( (string) ( $settings['chat_text_number'] ?? '' ) ); ?>" placeholder="+17043072135" autocomplete="off" inputmode="tel">
-						<div class="ajforms-settings-help"><?php esc_html_e( 'This site\'s SMS number for TEXT and "Text Us". Blank = +1 704-307-2135.', 'ajforms' ); ?></div>
+						<input type="text" name="chat_text_number" id="chat_text_number" value="<?php echo esc_attr( (string) ( $settings['chat_text_number'] ?? '' ) ); ?>" placeholder="+1 555 555 5555" autocomplete="off" inputmode="tel">
+						<div class="ajforms-settings-help"><?php esc_html_e( 'This site\'s SMS number for TEXT and "Text Us". Blank = no TEXT button; phones get the chat widget.', 'ajforms' ); ?></div>
 					</div>
 				</div>
 
@@ -32879,7 +32882,7 @@ class AJForms_Admin {
 		$client_portal_enabled = ! function_exists( 'ajcore_is_site_feature_enabled' ) || ajcore_is_site_feature_enabled( 'client_portal' );
 		$live_chat_enabled     = ! function_exists( 'ajcore_is_site_feature_enabled' ) || ajcore_is_site_feature_enabled( 'live_chat' );
 		$sections = array(
-			'general'      => array(
+			'general' => array(
 				'label' => __( 'General Settings', 'ajforms' ), 'short' => __( 'General', 'ajforms' ),
 				'icon'  => 'admin-generic',
 				'group' => __( 'General', 'ajforms' ),
@@ -33303,8 +33306,25 @@ class AJForms_Admin {
 							</div>
 
 							<?php if ( 'general' === $section ) : ?>
-								<div class="ajforms-settings-card">
-									<span class="ajforms-settings-pill"><?php esc_html_e( 'Notifications', 'ajforms' ); ?></span>
+				<div class="ajforms-settings-card">
+					<span class="ajforms-settings-pill"><?php esc_html_e( 'Portal', 'ajforms' ); ?></span>
+					<h3><?php esc_html_e( 'Portal support contact', 'ajforms' ); ?></h3>
+					<p><?php esc_html_e( 'Shown in the customer portal (overview, footer, and login help). No built-in fallback — set these per site, or the phone/Text Us buttons stay hidden.', 'ajforms' ); ?></p>
+					<div class="ajforms-settings-grid">
+						<div class="ajforms-settings-field">
+							<label for="portal_support_phone"><?php esc_html_e( 'Support Phone', 'ajforms' ); ?></label>
+							<input name="portal_support_phone" id="portal_support_phone" type="tel" value="<?php echo esc_attr( $settings['portal_support_phone'] ?? '' ); ?>" placeholder="+1 555 555 5555">
+							<div class="ajforms-settings-help"><?php esc_html_e( 'Call and Text Us buttons use this number. Blank = hidden.', 'ajforms' ); ?></div>
+						</div>
+						<div class="ajforms-settings-field">
+							<label for="portal_support_email"><?php esc_html_e( 'Support Email', 'ajforms' ); ?></label>
+							<input name="portal_support_email" id="portal_support_email" type="email" value="<?php echo esc_attr( $settings['portal_support_email'] ?? '' ); ?>" placeholder="contact@example.com">
+							<div class="ajforms-settings-help"><?php esc_html_e( 'Shown alongside the support phone in the portal. No built-in fallback address.', 'ajforms' ); ?></div>
+						</div>
+					</div>
+				</div>
+				<div class="ajforms-settings-card">
+					<span class="ajforms-settings-pill"><?php esc_html_e( 'Notifications', 'ajforms' ); ?></span>
 									<h3><?php esc_html_e( 'Default email delivery', 'ajforms' ); ?></h3>
 									<p><?php esc_html_e( 'These values seed new forms automatically, while still letting you override them per form in the builder.', 'ajforms' ); ?></p>
 									<div class="ajforms-settings-grid">
@@ -33803,8 +33823,13 @@ class AJForms_Admin {
 										<input name="webhook_url" id="webhook_url" type="url" value="<?php echo esc_attr( $settings['webhook_url'] ); ?>">
 										<div class="ajforms-settings-help"><?php esc_html_e( 'Used by conditional confirmation webhook actions when a rule supplies this URL.', 'ajforms' ); ?></div>
 									</div>
-								</div>
-							<?php elseif ( 'payments' === $section ) : ?>
+					<div class="ajforms-settings-field">
+						<label for="ajcore_ops_url"><?php esc_html_e( 'AJOps URL', 'ajforms' ); ?></label>
+						<input name="ajcore_ops_url" id="ajcore_ops_url" type="url" value="<?php echo esc_attr( $settings['ajcore_ops_url'] ?? '' ); ?>" placeholder="https://ops.example.com">
+						<div class="ajforms-settings-help"><?php esc_html_e( 'Base URL for AJOps links (e.g. lead Compose in AJOps). Blank = AJOps buttons/links are hidden; the legacy ajcore_ops_url option is honored until this is set.', 'ajforms' ); ?></div>
+					</div>
+				</div>
+			<?php elseif ( 'payments' === $section ) : ?>
 								<div class="ajforms-settings-card">
 									<span class="ajforms-settings-pill"><?php esc_html_e( 'Stripe Payments', 'ajforms' ); ?></span>
 									<h3><?php esc_html_e( 'Stripe connection', 'ajforms' ); ?></h3>
