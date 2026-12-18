@@ -591,12 +591,12 @@
 	// embedding this widget gets it automatically), not something themes need to add per-site.
 	// What phones get is a per-site setting (AJ Core › Settings › Live Chat › On phones): "text" = the TEXT
 	// button only (the original behavior, and the default), "chat" = the full CHAT widget, "both" = a TEXT button
-	// next to the CHAT widget. The SMS number is per site too (config.textNumber), falling back to the original one.
+	// next to the CHAT widget. The SMS number is per site too (config.textNumber), with no built-in fallback (blank = no TEXT button; phones get the chat widget).
 	var isPhone = /iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry|Opera Mini|IEMobile/i.test(navigator.userAgent || "");
 	var phoneMode = config.phoneMode === "chat" || config.phoneMode === "both" ? config.phoneMode : "text";
-	var SMS_NUMBER = /^\+?[0-9]{10,15}$/.test(config.textNumber || "") ? config.textNumber : "+17043072135";
+	var SMS_NUMBER = /^\+?[0-9]{10,15}$/.test(config.textNumber || "") ? config.textNumber : "";
 
-	if (isPhone && phoneMode === "both") {
+	if (isPhone && SMS_NUMBER && phoneMode === "both") {
 		var bothStyle = document.createElement("style");
 		bothStyle.textContent =
 			"#ajcore-text-bubble{position:fixed;bottom:20px;right:104px;min-width:64px;height:44px;padding:0 18px;border-radius:22px;background:#0f172a;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 20px rgba(0,0,0,.2);z-index:999998;font-size:13px;font-weight:700;letter-spacing:.06em;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-decoration:none;}";
@@ -610,7 +610,7 @@
 		// ...then continue below to the full CHAT widget.
 	}
 
-	if (isPhone && phoneMode === "text") {
+	if (isPhone && SMS_NUMBER && phoneMode === "text") {
 		var mobileTextNumber = SMS_NUMBER;
 		var mobileStyle = document.createElement("style");
 		mobileStyle.textContent =
@@ -850,7 +850,7 @@
 	}
 
 	bubble.addEventListener("click", function () {
-		if (!isWithinBusinessHours()) {
+		if (SMS_NUMBER && !isWithinBusinessHours()) { // blank = chat widget, no broken sms: link
 			var host = siteHost();
 			var onSite = host ? " on your website " + host : " on your website";
 			var msg = visitorName
@@ -1781,7 +1781,7 @@
 	startPresence(function () {
 		if (isWithinBusinessHours()) openPanel();
 	});
-	maybeShowEngagementPopup(function () { return textUsHref(defaultTextUsMessage()); });
+	if (SMS_NUMBER) { maybeShowEngagementPopup(function () { return textUsHref(defaultTextUsMessage()); }); } // blank = no Text Us popup
 	maybeShowIdentifyPopup();
 
 	// Warns before closing the tab only while the visitor has the chat panel actually OPEN on an
