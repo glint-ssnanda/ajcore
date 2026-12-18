@@ -437,6 +437,11 @@ class AJCore_Mail_Pipelines {
 		return (int) $pdb->query( $pdb->prepare( "UPDATE `{$this->table()}` SET property_tag = %s, property_name = %s WHERE pipeline = %s AND LOWER(ref_no) = %s AND property_tag = ''", $tag, $name, $pipeline, $key ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
+	/** Stored mail from this date on is sorted. Insurance: all of it, its Inbox lists older mail too (policies outlive the window). */
+	private static function parse_from( $id, array $s ) {
+		return 'insurance' === $id ? '2000-01-01 00:00:00' : $s['since'] . ' 00:00:00';
+	}
+
 	/**
 	 * Runs a pipeline's parser over stored mail that has not been parsed by the current parser version (facts_v < parser_v). Fetches the
 	 * email text from Zoho when it is not stored yet (up to $max_fetch per call), stays within $budget seconds. The parser gets
@@ -456,7 +461,7 @@ class AJCore_Mail_Pipelines {
 		$pdb  = $this->pdb();
 		$tbl  = $this->table();
 		$t0   = microtime( true );
-		$rows = (array) $pdb->get_results( $pdb->prepare( "SELECT id, message_id, subject, sender, summary, received_at, body, body_html, body_debug, label, stage FROM `{$tbl}` WHERE pipeline = %s AND facts_v < %d AND received_at >= %s AND ( facts IS NULL OR facts NOT LIKE '%%\"manual\"%%' ) ORDER BY received_at DESC LIMIT 600", $id, $v, $s['since'] . ' 00:00:00' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = (array) $pdb->get_results( $pdb->prepare( "SELECT id, message_id, subject, sender, summary, received_at, body, body_html, body_debug, label, stage FROM `{$tbl}` WHERE pipeline = %s AND facts_v < %d AND received_at >= %s AND ( facts IS NULL OR facts NOT LIKE '%%\"manual\"%%' ) ORDER BY received_at DESC LIMIT 600", $id, $v, self::parse_from( $id, $s ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		foreach ( $rows as $r ) {
 			if ( microtime( true ) - $t0 > $budget ) {
 				$out['left']++;
@@ -672,7 +677,7 @@ class AJCore_Mail_Pipelines {
 		foreach ( array( 'no_property', 'no_ref', 'no_amount' ) as $iss ) {
 			$issues[ $iss ] = (int) $pdb->get_var( $pdb->prepare( "SELECT COUNT(*) FROM `{$tbl}` WHERE pipeline = %s AND label = '' AND facts LIKE %s", $id, '%"' . $iss . '"%' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
-		$unparsed = (int) $pdb->get_var( $pdb->prepare( "SELECT COUNT(*) FROM `{$tbl}` WHERE pipeline = %s AND label = '' AND facts_v < %d AND received_at >= %s", $id, (int) self::pipelines()[ $id ]['parser_v'], $this->settings( $id )['since'] . ' 00:00:00' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$unparsed = (int) $pdb->get_var( $pdb->prepare( "SELECT COUNT(*) FROM `{$tbl}` WHERE pipeline = %s AND label = '' AND facts_v < %d AND received_at >= %s", $id, (int) self::pipelines()[ $id ]['parser_v'], self::parse_from( $id, $this->settings( $id ) ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$s = $this->settings( $id );
 		return rest_ensure_response( array(
 			'label'    => self::pipelines()[ $id ]['label'],
