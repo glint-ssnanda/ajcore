@@ -745,7 +745,7 @@
 	// opening the panel to discover the offline banner. No-op (always "CHAT") when the site owner
 	// hasn't turned business hours on, matching isWithinBusinessHours()'s own default-open behavior.
 	function updateBubbleLabel() {
-		var offline = !isWithinBusinessHours();
+		var offline = !isWithinBusinessHours() && !!SMS_NUMBER; // no number = no TEXT button
 		bubbleLabel.textContent = offline ? "TEXT" : "CHAT";
 		bubble.classList.toggle("offline", offline);
 		bubble.setAttribute("aria-label", offline ? "Text us" : "Open chat");
@@ -776,6 +776,7 @@
 	endChatBtn.textContent = "End Chat";
 	var notifyBtn = panel.querySelector("#ajcore-chat-notify");
 	var textUsBtn = panel.querySelector("#ajcore-chat-textus");
+	if (!SMS_NUMBER) { textUsBtn.style.display = "none"; } // blank = hidden, no broken sms: link
 
 	// Same number the portal's own "Text Us" quick action already uses (class-ajforms.php) — lets a
 	// visitor bail out of the web widget and text the business directly instead, from right where
