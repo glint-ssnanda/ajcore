@@ -119,7 +119,7 @@ Later
   `src/components/insurance/`; proxy `src/app/api/insurance/[...path]` (JSON, multipart, file stream); `lib/insurance/`;
   Settings → Insurance; sidebar Insurance group (module `insurance`).
 - Ours lists the properties of the Rentec owners ticked as "us" in Settings, plus company policies with no property.
-- Rentec → Insurance (files marked current insurance) is left as it is until I004 imports those files.
+- Rentec → Insurance screen removed 2026-12-17 (AJOps and wp-admin); insurance moves to AJOps Insurance. The "current insurance" mark on Rentec Files stays as an I004 import source.
 
 ## Appendix A: API contract for the agent's system (draft)
 
