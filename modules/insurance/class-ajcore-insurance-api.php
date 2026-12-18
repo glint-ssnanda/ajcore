@@ -73,7 +73,10 @@ class AJCore_Insurance_API {
 			array( 'GET', '/ops/insurance/documents/{id}/file', 'The document file (download=1 to save).' ),
 			array( 'POST', '/ops/insurance/documents/{id}', 'File a document on a policy (policy_id), mark it not a policy (status=not_policy), back to pending, or delete (delete=1).' ),
 			array( 'GET', '/ops/insurance/links/preview', 'party_key=: the upload-link email as it will be sent (to, subject, body).' ),
-			array( 'POST', '/ops/insurance/mail-sweep', 'Building policies found in the insurance mailbox (Mail Pipeline facts): apply=false lists, apply=true creates / fills them.' ),
+			array( 'GET', '/ops/insurance/inbox', 'insurance@ emails (Mail Pipeline) with what was read from them, the policies they propose and a state.' ),
+			array( 'POST', '/ops/insurance/inbox/{id}/{fetch|read|file|done|reopen}', 'fetch: text and PDFs from Zoho; read: save the policies AJOps extracted (policies[], texts{}); file: create / update the policy (index).' ),
+			array( 'POST', '/ops/insurance/inbox/file-ready', 'File every ready proposal.' ),
+			array( 'POST', '/ops/insurance/documents/{id}/read', 'Save the policy AJOps extracted from an uploaded document.' ),
 			array( 'POST', '/ops/insurance/links/send', 'Email the upload link: party_key, to[], subject, body.' ),
 		);
 		foreach ( $add as $a ) {
@@ -101,7 +104,10 @@ class AJCore_Insurance_API {
 		$r( '/documents/(?P<id>\d+)', 'POST', 'document_update' );
 		$r( '/links/preview', 'GET', 'link_preview' );
 		$r( '/links/send', 'POST', 'link_send' );
-		$r( '/mail-sweep', 'POST', 'mail_sweep' );
+		$r( '/inbox', 'GET', 'inbox' );
+		$r( '/inbox/file-ready', 'POST', 'inbox_file_ready' );
+		$r( '/inbox/(?P<id>\d+)/(?P<do>fetch|read|file|done|reopen)', 'POST', 'inbox_do' );
+		$r( '/documents/(?P<id>\d+)/read', 'POST', 'document_read' );
 	}
 
 	private static function body( WP_REST_Request $req ) {
@@ -303,6 +309,14 @@ class AJCore_Insurance_API {
 				$rows[] = array_merge( $row( (string) $pol['party_key'], (string) $pol['party_name'], '', (string) $pol['property_key'], (string) $pol['property_label'], 'other', array( $pol ) ), array( 'detached' => true ) );
 			}
 		}
+		$mail = AJCore_Insurance_Mail::waiting();
+		foreach ( $rows as &$r ) { // emails in the Inbox about this tenant / building
+			$r['mail'] = 0;
+			foreach ( isset( $r['tenants'] ) ? array_column( $r['tenants'], 'key' ) : array( 'renters' === $grp || 'owners' === $grp ? $r['key'] : $r['property_key'] ) as $k ) {
+				$r['mail'] += empty( $r['detached'] ) ? (int) ( $mail[ $k ] ?? 0 ) : 0;
+			}
+		}
+		unset( $r );
 		$counts = array( 'missing' => 0, 'expiring' => 0, 'expired' => 0, 'active' => 0, 'pending' => 0 );
 		foreach ( $rows as $r ) {
 			if ( isset( $counts[ $r['status'] ] ) ) {
@@ -354,6 +368,9 @@ class AJCore_Insurance_API {
 		foreach ( array_map( 'intval', (array) ( $b['document_ids'] ?? array() ) ) as $doc_id ) {
 			self::file_document( $doc_id, $out );
 		}
+		if ( ! empty( $b['mail_id'] ) ) { // made by hand from an Inbox email: that email is settled
+			AJCore_Insurance_Mail::done( (int) $b['mail_id'], true );
+		}
 		return rest_ensure_response( array( 'policy' => $out ) );
 	}
 
@@ -372,7 +389,8 @@ class AJCore_Insurance_API {
 		return rest_ensure_response( array( 'deleted' => true ) );
 	}
 
-	private static function file_document( $doc_id, array $policy ) {
+	/** Files a document on a policy: it takes the policy's party and property. */
+	public static function file_document( $doc_id, array $policy ) {
 		if ( ! AJCore_Insurance_Store::document( $doc_id ) ) {
 			return;
 		}
@@ -540,14 +558,46 @@ class AJCore_Insurance_API {
 		return is_wp_error( $out ) ? $out : rest_ensure_response( array( 'link' => $out ) );
 	}
 
-	/** Find from mail: body apply (bool). */
-	public static function mail_sweep( WP_REST_Request $req ) {
+	// ── inbox (insurance@ emails) ───────────────────────────────────────────────
+
+	private static function reply( $out ) {
+		return is_wp_error( $out ) ? $out : rest_ensure_response( $out );
+	}
+
+	public static function inbox() {
+		$e = self::off();
+		return $e ? $e : self::reply( AJCore_Insurance_Mail::inbox() );
+	}
+
+	public static function inbox_file_ready() {
+		$e = self::off();
+		return $e ? $e : self::reply( AJCore_Insurance_Mail::file_ready() );
+	}
+
+	public static function inbox_do( WP_REST_Request $req ) {
+		if ( $e = self::off() ) {
+			return $e;
+		}
+		$id = (int) $req['id'];
+		$b  = self::body( $req );
+		switch ( (string) $req['do'] ) {
+			case 'fetch':
+				return self::reply( AJCore_Insurance_Mail::fetch( $id ) );
+			case 'read':
+				return self::reply( AJCore_Insurance_Mail::save_read( $id, $b ) );
+			case 'file':
+				return self::reply( AJCore_Insurance_Mail::file( $id, (int) ( $b['index'] ?? 0 ) ) );
+			default:
+				return self::reply( AJCore_Insurance_Mail::done( $id, 'done' === $req['do'] ) );
+		}
+	}
+
+	public static function document_read( WP_REST_Request $req ) {
 		if ( $e = self::off() ) {
 			return $e;
 		}
 		AJCore_Insurance_Store::ensure_schema();
-		$b   = self::body( $req );
-		$out = AJCore_Insurance_Mail::sweep( ! empty( $b['apply'] ) );
-		return is_wp_error( $out ) ? $out : rest_ensure_response( $out );
+		$out = AJCore_Insurance_Mail::save_document_read( (int) $req['id'], self::body( $req ) );
+		return self::reply( is_wp_error( $out ) ? $out : array( 'document' => $out ) );
 	}
 }

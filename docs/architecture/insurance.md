@@ -107,11 +107,16 @@ Properties tab (user, 2026-12-17): Owners and Ours merged into one tab, one row 
 VO / Alliance / OPUS VO / Registered Agent / Wozig programs (AJCore-RA `hidden()`); Owner column shows "Us" for owners marked
 ours. A building's policy = policies filed on it, else its owner's policy filed without a property. Company policies (Ours,
 no property) and unknown ones are extra rows. Old /insurance/owners and /insurance/ours redirect here.
-Find from mail (user, 2026-12-17): the insurance@ mailbox (both renters and our own policies) is read by the Mail Pipeline;
-`AJCore_Insurance_Mail::sweep()` turns its parsed facts (landlord / commercial / undecided category, policy-type kinds,
-Rentec property id incl. units -> building, policy #, carrier, term) into building policies: list first, then Apply
-creates new ones or fills empty fields / a newer term. Never cancels. Next: Inbox tab in /insurance, renters from mail,
-AJMCP sweep for emails without a property (task endpoint, purpose insurance-triage), PDF attachments (I003).
+Inbox tab (user, 2026-12-18; built, untested; replaces "Find from mail"): insurance@ emails as policies to file, renters and
+buildings alike. The Mail Pipeline stays the mailbox reader (`aj_mail_items`); `aj_ins_mail` holds what was read per email.
+1. `AJCore_Insurance_Mail::fetch()`: text + PDFs from Zoho, stored as documents (source email, parse_status inbox).
+2. AJOps `lib/insurance/read.ts`: pdftotext, tesseract for scans (both in the Dockerfile), then AJMCP task, purpose `insurance`.
+   The AI only extracts; it never gets our tenant list. `ajcore_insurance_match` (AJCore-RA) matches tenant / property.
+3. Proposals are computed live against the policies on file. Ready = matched tenant by name or building + policy # + running term.
+   Address fits but name differs = check (former tenant). Company policies always need a check.
+4. Staff file (one, or all ready). Mail never cancels: cancellation / past-due notices show as alerts for 45 days.
+Auto-read every hour: setting `auto_read`, off by default, 15 emails a run. Uploads have "Read with AI" too.
+Not read yet: photos attached to emails (Zoho helper lists PDFs only), Rentec Files (I004).
 
 ## Open decisions
 

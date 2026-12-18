@@ -24,7 +24,7 @@ class AJCore_Insurance_Store {
 
 	const OPTION        = 'ajcore_insurance';
 	const SCHEMA_OPTION = 'ajcore_insurance_schema';
-	const SCHEMA        = 1;
+	const SCHEMA        = 2; // 2: aj_ins_mail
 	const GROUPS        = array( 'ours', 'renters', 'owners' );
 	const FOLDER        = 'ajcore-insurance';
 
@@ -87,6 +87,7 @@ class AJCore_Insurance_Store {
 			'from_name'        => 'Insurance',
 			'mail_profile'     => '',    // '' = the site's default (AJCore-RA supplies the Rentec vendor profile)
 			'notify_email'     => '',    // '' = from_email
+			'auto_read'        => false, // AJOps reads new insurance@ emails and their files with AI every hour; staff still file them
 			'our_owners'       => array(), // owner party keys that are us: their properties are listed under Ours, not Owners
 			'subject_renters'  => 'Renters insurance for {property}',
 			'body_renters'     => "Hi {name},\n\nYour lease requires renters insurance. Please upload your current policy (the declarations page is enough) with the button below. No login is needed.\n\n{link}\n\nIf you do not have a policy yet, any insurer will do. Please list us as an interested party so we hear if it lapses.\n\nThank you.",
@@ -105,7 +106,7 @@ class AJCore_Insurance_Store {
 
 	public static function save_settings( array $in ) {
 		$cur = self::settings();
-		foreach ( array( 'enabled', 'require_interest' ) as $k ) {
+		foreach ( array( 'enabled', 'require_interest', 'auto_read' ) as $k ) {
 			if ( array_key_exists( $k, $in ) ) {
 				$cur[ $k ] = ! empty( $in[ $k ] ) && 'false' !== $in[ $k ];
 			}
@@ -193,7 +194,7 @@ class AJCore_Insurance_Store {
 			return true;
 		}
 		$db = self::db();
-		if ( (int) get_option( self::SCHEMA_OPTION, 0 ) >= self::SCHEMA && $db->get_var( $db->prepare( 'SHOW TABLES LIKE %s', self::t( 'changes' ) ) ) ) {
+		if ( (int) get_option( self::SCHEMA_OPTION, 0 ) >= self::SCHEMA && $db->get_var( $db->prepare( 'SHOW TABLES LIKE %s', self::t( 'mail' ) ) ) ) {
 			return $done = true;
 		}
 		$c   = $db->get_charset_collate();
@@ -231,7 +232,7 @@ class AJCore_Insurance_Store {
 				KEY property (property_key),
 				KEY policy_no (policy_no),
 				KEY expiry (expiry_date)",
-			// One file: a policy PDF or photo. parse_status: pending (waiting for staff or the parser), done (filed on a policy), not_policy.
+			// One file: a policy PDF or photo. parse_status: pending (waiting in Uploads), inbox (came with an email, waits in Inbox), done (filed on a policy), not_policy.
 			'documents' => "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 				policy_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
 				grp VARCHAR(16) NOT NULL DEFAULT '',
@@ -283,6 +284,16 @@ class AJCore_Insurance_Store {
 				PRIMARY KEY (id),
 				UNIQUE KEY token (token),
 				UNIQUE KEY party (party_key)",
+			// One insurance@ email (aj_mail_items row of the Mail Pipeline) and what was read from it and its files (AJCore_Insurance_Mail).
+			'mail'      => "item_id BIGINT UNSIGNED NOT NULL,
+				read_at DATETIME NULL,
+				docs TEXT NULL,
+				ai LONGTEXT NULL,
+				error VARCHAR(255) NOT NULL DEFAULT '',
+				note TEXT NULL,
+				done VARCHAR(16) NOT NULL DEFAULT '',
+				done_by VARCHAR(191) NOT NULL DEFAULT '',
+				PRIMARY KEY (item_id)",
 			'changes'   => "id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
 				policy_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
 				document_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
@@ -570,7 +581,7 @@ class AJCore_Insurance_Store {
 			'path'           => $sub . '/' . $name,
 			'owner_site'     => self::site(),
 			'submitted'      => empty( $meta['submitted'] ) ? null : wp_json_encode( $meta['submitted'] ),
-			'parse_status'   => ! empty( $meta['policy_id'] ) ? 'done' : 'pending',
+			'parse_status'   => ! empty( $meta['policy_id'] ) ? 'done' : (string) ( $meta['parse_status'] ?? 'pending' ),
 			'created_by'     => (string) ( $meta['created_by'] ?? self::user_login() ),
 			'created_at'     => self::now(),
 		) );
@@ -605,6 +616,7 @@ class AJCore_Insurance_Store {
 			'owner_site'     => (string) $d['owner_site'],
 			'here'           => (string) $d['owner_site'] === self::site(),
 			'submitted'      => self::unjson( $d['submitted'] ),
+			'parsed'         => (object) self::unjson( $d['parsed'] ),
 			'parse_status'   => (string) $d['parse_status'],
 			'created_by'     => (string) $d['created_by'],
 			'created_at'     => (string) $d['created_at'],
