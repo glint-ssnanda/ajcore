@@ -153,7 +153,7 @@ class AJCore_Insurance_API {
 		if ( $e = self::off() ) {
 			return $e;
 		}
-		return rest_ensure_response( AJCore_Insurance_Store::parties() );
+		return rest_ensure_response( array_diff_key( AJCore_Insurance_Store::parties(), array( 'former' => 1, 'places' => 1 ) ) ); // only used for matching
 	}
 
 	// ── board ───────────────────────────────────────────────────────────────────
@@ -220,6 +220,7 @@ class AJCore_Insurance_API {
 			// One row per property (unit): its tenants together. The row's key is the first tenant's (links and policies
 			// typed in the row file under that tenant); the best policy of any tenant there counts for the household.
 			$by_party = $by( 'party_key' );
+			$by_home  = $by( 'property_key' );
 			$homes    = array();
 			foreach ( $p['tenants'] as $t ) {
 				$hk             = '' !== (string) $t['property_key'] ? 'p:' . $t['property_key'] : 't:' . $t['key'];
@@ -244,6 +245,14 @@ class AJCore_Insurance_API {
 				$r            = $row( (string) $first['key'], implode( ', ', array_column( $people, 'name' ) ), implode( ', ', $emails ), (string) $first['property_key'], (string) $first['property_label'], (string) ( $first['kind'] ?? '' ), $pols );
 				$r['suite_label'] = (string) ( $first['suite_label'] ?? '' );
 				$r['tenants'] = $people;
+				// Ended policies of earlier tenants of this home: kept on its row, never counted as the household's policy.
+				$r['old'] = array();
+				foreach ( '' !== (string) $first['property_key'] ? $by_home[ $first['property_key'] ] ?? array() : array() as $x ) {
+					if ( in_array( $x['status'], array( 'expired', 'cancelled' ), true ) && ! AJCore_Insurance_Store::party( (string) $x['party_key'] ) ) {
+						$r['old'][]                = array( 'id' => (int) $x['id'], 'name' => (string) $x['party_name'], 'expiry_date' => (string) $x['expiry_date'] );
+						$used[ 'id:' . $x['id'] ] = true;
+					}
+				}
 				$r['link']    = $link;
 				$r['pending'] = $wait;
 				$rows[]       = $r;
@@ -311,6 +320,9 @@ class AJCore_Insurance_API {
 		}
 		// Policies whose tenant, owner or property is not in the list (moved out, company policies, no Rentec): one row each.
 		foreach ( $policies as $pol ) {
+			if ( isset( $used[ 'id:' . $pol['id'] ] ) ) {
+				continue; // on its home's row
+			}
 			$k = 'ours' === $grp ? 'p:' . $pol['property_key'] : (string) $pol['party_key'];
 			if ( ( 'ours' === $grp && '' === (string) $pol['property_key'] ) || '' === $k || ! isset( $used[ $k ] ) ) {
 				$rows[] = array_merge( $row( (string) $pol['party_key'], (string) $pol['party_name'], '', (string) $pol['property_key'], (string) $pol['property_label'], 'other', array( $pol ) ), array( 'detached' => true ) );

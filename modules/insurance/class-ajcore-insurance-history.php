@@ -189,6 +189,8 @@ class AJCore_Insurance_History {
 				'policy_no'      => (string) ( $row['policy_no'] ?? ( $s['events'][0]['policy_no'] ?? $key ) ),
 				'carrier'        => (string) ( $row['carrier'] ?? $w['carrier'] ),
 				'named_insured'  => (string) ( $row['named_insured'] ?? $w['named_insured'] ),
+				'party_name'     => (string) ( $row['party_name'] ?? $w['named_insured'] ),
+				'former'         => $row && 'renters' === $row['grp'] && ! AJCore_Insurance_Store::party( (string) $row['party_key'] ),
 				'policy_type'    => (string) ( $row['policy_type'] ?? $w['policy_type'] ),
 				'effective_date' => (string) ( $row['effective_date'] ?? $w['effective_date'] ?? '' ),
 				'expiry_date'    => (string) ( $row['expiry_date'] ?? $w['expiry_date'] ?? '' ),
@@ -216,7 +218,7 @@ class AJCore_Insurance_History {
 				if ( isset( $seen[ $k ] ) || in_array( $w['policy_type'], array( 'auto', 'workers_comp', 'umbrella' ), true ) || ( 'renters' === $w['policy_type'] ) !== $rent ) {
 					continue;
 				}
-				$at = $rent ? ( $ix['renter'][ $w['renter_id'] ] ?? ( $ix['unit'][ $w['property_id'] ] ?? array() ) )['property_key'] ?? '' : ( $ix['building'][ $w['property_id'] ]['key'] ?? '' );
+				$at = $rent ? AJCore_Insurance_Mail::home_key( $w['renter_id'], $w['property_id'] ) : ( $ix['building'][ $w['property_id'] ]['key'] ?? '' );
 				if ( (string) $at === $prop ) {
 					$add( (string) $k, null, $w );
 				}

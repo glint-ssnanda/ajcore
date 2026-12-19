@@ -341,6 +341,8 @@ class AJCore_Insurance_Store {
 	 *   tenants:    [ key, name, email, property_key, property_label, kind (residential|commercial), owner_key ]
 	 *   owners:     [ key, name, email, properties: [ [ key, label ] ] ]
 	 *   properties: [ key, label, owner_key ]
+	 *   former:     [ key, name, property_key, property_label ]: tenants who moved out, with their last home
+	 *   places:     [ key, label, building, multi ]: every home, building and unit; multi = a building with units
 	 *   note:       why the lists are empty ('' when loaded)
 	 */
 	public static function parties() {
@@ -348,7 +350,7 @@ class AJCore_Insurance_Store {
 		if ( null === $p ) {
 			$p = apply_filters( 'ajcore_insurance_parties', array( 'tenants' => array(), 'owners' => array(), 'properties' => array(), 'note' => 'No property system is connected (AJCore-RA with Rentec supplies tenants and owners).' ) );
 			$p = is_array( $p ) ? $p : array();
-			foreach ( array( 'tenants', 'owners', 'properties' ) as $k ) {
+			foreach ( array( 'tenants', 'owners', 'properties', 'former', 'places' ) as $k ) {
 				$p[ $k ] = isset( $p[ $k ] ) && is_array( $p[ $k ] ) ? array_values( $p[ $k ] ) : array();
 			}
 			$p['note'] = isset( $p['note'] ) ? (string) $p['note'] : '';

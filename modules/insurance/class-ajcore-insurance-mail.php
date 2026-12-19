@@ -189,13 +189,19 @@ class AJCore_Insurance_Mail {
 			return self::$index;
 		}
 		$p  = AJCore_Insurance_Store::parties();
-		$ix = array( 'renter' => array(), 'unit' => array(), 'building' => array(), 'owner' => array(), 'policy' => array(), 'ours' => AJCore_Insurance_Store::settings()['our_owners'] );
+		$ix = array( 'renter' => array(), 'unit' => array(), 'building' => array(), 'owner' => array(), 'policy' => array(), 'former' => array(), 'place' => array(), 'ours' => AJCore_Insurance_Store::settings()['our_owners'] );
 		foreach ( $p['tenants'] as $t ) {
 			$ix['renter'][ substr( strrchr( (string) $t['key'], ':' ), 1 ) ] = $t;
 			$unit = substr( strrchr( ':' . $t['property_key'], ':' ), 1 );
 			if ( '' !== $unit && ! isset( $ix['unit'][ $unit ] ) ) {
 				$ix['unit'][ $unit ] = $t;
 			}
+		}
+		foreach ( $p['former'] as $t ) {
+			$ix['former'][ substr( strrchr( (string) $t['key'], ':' ), 1 ) ] = $t;
+		}
+		foreach ( $p['places'] as $b ) {
+			$ix['place'][ substr( strrchr( (string) $b['key'], ':' ), 1 ) ] = $b;
 		}
 		foreach ( $p['properties'] as $b ) {
 			foreach ( (array) ( $b['ids'] ?? array() ) as $rid ) {
@@ -212,6 +218,44 @@ class AJCore_Insurance_Mail {
 			}
 		}
 		return self::$index = $ix;
+	}
+
+	/** Property key of the home a renters policy is for: the one its paper names, else the tenant's (also a former one's). '' = unknown. */
+	public static function home_key( $rid, $pid ) {
+		$ix    = self::index();
+		$place = $ix['place'][ $pid ] ?? null;
+		if ( $place && ! $place['multi'] ) {
+			return (string) $place['key'];
+		}
+		return (string) ( ( $ix['renter'][ $rid ] ?? $ix['former'][ $rid ] ?? $ix['unit'][ $pid ] ?? array() )['property_key'] ?? '' );
+	}
+
+	/**
+	 * Whose policy it was when its term has ended or its tenant moved out. The property is the key: the home the paper
+	 * names, under the tenant of then. Never the tenant living there now, unless it is theirs. null = staff decide.
+	 */
+	private static function tenant_then( array $p, $rid, $pid ) {
+		$ix    = self::index();
+		$place = $ix['place'][ $pid ] ?? null;
+		$who   = $ix['renter'][ $rid ] ?? $ix['former'][ $rid ] ?? null;
+		if ( $who ) {
+			$last = $ix['place'][ substr( strrchr( ':' . $who['property_key'], ':' ), 1 ) ] ?? null;
+			if ( $place && $place['multi'] && ( ! $last || $last['building'] !== $place['building'] ) ) {
+				return null; // another building than theirs, and the paper does not say which unit
+			}
+			$at = $place && ! $place['multi'] ? array( $place['key'], $place['label'] ) : array( $who['property_key'], $who['property_label'] );
+			return '' === (string) $at[0] ? null : array( 'grp' => 'renters', 'party_key' => (string) $who['key'], 'party_name' => (string) $who['name'], 'property_key' => (string) $at[0], 'property_label' => (string) $at[1], 'matched' => isset( $ix['renter'][ $rid ] ) ? 'tenant' : 'former' );
+		}
+		$name = (string) ( $p['named_insured'] ?? '' );
+		if ( '' !== $rid || 'renters' !== (string) ( $p['policy_type'] ?? '' ) || ! $place || $place['multi'] || '' === $name ) {
+			return null;
+		}
+		foreach ( AJCore_Insurance_Store::parties()['tenants'] as $t ) {
+			if ( (string) $t['property_key'] === (string) $place['key'] && self::names_meet( $name, $t['name'] ) ) {
+				return null; // may be the tenant living there now
+			}
+		}
+		return array( 'grp' => 'renters', 'party_key' => '', 'party_name' => $name, 'property_key' => (string) $place['key'], 'property_label' => (string) $place['label'], 'matched' => 'former' ); // not in Rentec (any more): the name on the paper
 	}
 
 	// ── proposals ───────────────────────────────────────────────────────────────
@@ -359,7 +403,8 @@ class AJCore_Insurance_Mail {
 
 	/**
 	 * The policies an email is about. Each: the FIELDS, grp, party_key, party_name, property_key, property_label,
-	 * matched (tenant | unit | property | company | policy | ''), action (create | update | same), policy_id, changes, document_id, ready.
+	 * matched (tenant | former | unit | property | company | policy | ''), action (create | update | same), policy_id, changes,
+	 * document_id, ready, ended (a new record for a term that is over: filed as history of the property).
 	 */
 	private static function proposals( array $item ) {
 		$ix   = self::index();
@@ -410,6 +455,10 @@ class AJCore_Insurance_Mail {
 				$r['grp']     = 'ours';
 				$r['matched'] = 'company'; // could also be a tenant's own paper: staff always check these
 			}
+			$end   = (string) ( $p['expiry_date'] ?? '' );
+			$ended = '' !== $end && $end < current_time( 'Y-m-d' );
+			$then  = ! $home && ( $ended || ( ! isset( $ix['renter'][ $rid ] ) && isset( $ix['former'][ $rid ] ) ) ) ? self::tenant_then( $p, $rid, $pid ) : null;
+			$r     = $then ? $then : $r;
 			foreach ( self::FIELDS as $k ) {
 				$r[ $k ] = $p[ $k ] ?? ( in_array( $k, array( 'premium', 'liability_limit', 'dwelling_limit', 'deductible' ), true ) ? null : ( 'interested_party' === $k ? false : '' ) );
 			}
@@ -449,8 +498,12 @@ class AJCore_Insurance_Mail {
 			$r['set']       = $set;
 			// A business policy matched only by address is often a vendor's or tenant's certificate, and one
 			// in another name than the owner's may be the tenant's: staff check those.
-			// Safe to file without opening it: known policy, or a matched tenant / building, a number and a term still running.
-			$r['ready'] = 'update' === $r['action'] || ( 'create' === $r['action'] && ( 'tenant' === $r['matched'] || ( 'property' === $r['matched'] && $home && ( 'ours' === $r['grp'] || self::names_meet( $r['named_insured'], $r['party_name'] ) ) ) ) && '' !== $r['policy_no'] && $r['expiry_date'] >= current_time( 'Y-m-d' ) && empty( $p['cancelled'] ) );
+			// Safe to file without opening it: known policy, or a matched tenant / building, a number and a term. A term that is
+			// over also needs tenant_then() or the building; a former tenant's running term is for staff.
+			$building   = 'property' === $r['matched'] && $home && ( 'ours' === $r['grp'] || self::names_meet( $r['named_insured'], $r['party_name'] ) );
+			$sure       = $ended ? $then || $building : ( 'tenant' === $r['matched'] || $building ) && '' !== $end && empty( $p['cancelled'] );
+			$r['ended'] = 'create' === $r['action'] && $ended;
+			$r['ready'] = 'update' === $r['action'] || ( 'create' === $r['action'] && $sure && '' !== $r['policy_no'] );
 			$r['cancelled'] = ! empty( $p['cancelled'] );
 			$out[]      = $r;
 		}
@@ -477,7 +530,7 @@ class AJCore_Insurance_Mail {
 			return 'same' !== $p['action'];
 		} );
 		foreach ( $open as $p ) {
-			if ( $p['ready'] ) {
+			if ( $p['ready'] && ! $p['ended'] ) { // an ended term stays under Old term, with its File button
 				return 'ready';
 			}
 		}

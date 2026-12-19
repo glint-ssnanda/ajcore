@@ -121,7 +121,7 @@ buildings alike. The Mail Pipeline stays the mailbox reader (`aj_mail_items`); `
 2. AJOps `lib/insurance/read.ts`: pdftotext, tesseract for scans (both in the Dockerfile), then AJMCP task, purpose `insurance`.
    The AI only extracts; it never gets our tenant list. `ajcore_insurance_match` (AJCore-RA) matches tenant / property.
 3. Proposals are computed live against the policies on file. Ready = matched tenant by name or building + policy # + running term.
-   Address fits but name differs = check (former tenant). Company policies always need a check.
+   Address fits but name differs = check while the term runs; ended = old tenant (see Old terms). Company policies always need a check.
 4. Staff file (one, or all ready). Mail never cancels: cancellation / past-due notices show as alerts for 45 days.
 Auto-read every hour: setting `auto_read`, off by default, 15 emails a run. Uploads have "Read with AI" too.
 Hourly auto read reports to `POST /ops/insurance/inbox/auto-run`; the Inbox shows it as "Last auto read".
@@ -131,6 +131,10 @@ orange = a file was skipped or a key fact is missing.
 Rentec Files (user, 2026-12-18): same Inbox, From = Rentec. `AJCore_RA_Rentec::insurance_files()` lists, from the local copy, files
 marked current insurance or named like one, attached to a tenant, property or owner; state in `aj_ins_files`. The Rentec
 attachment decides the match. Former / untracked tenants' files are not listed.
+Old terms (user, 2026-12-19; built, untested): an ended policy is filed too, and the property is the key. It goes on the home its
+paper names, under the tenant of then: a current tenant, a former one (parties `former`), or the name on the paper when Rentec has
+nobody. It stays under Old term with a File button. A former tenant's running policy, a paper without a unit and a name close to the
+current tenant's stay with staff. Renters rows show "n old tenants"; the policy's history lists them.
 Email photos (user, 2026-12-18): JPG, PNG, WebP, HEIC from 20 KB (smaller = signature logo), inline images left out; ImageMagick
 turns them upright, then tesseract. Emails read before this need "Sweep again".
 Not read yet: Rentec files with a name that does not say insurance.
