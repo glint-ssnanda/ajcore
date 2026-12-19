@@ -11,6 +11,7 @@ if ( ! defined( 'WPINC' ) ) {
 require_once __DIR__ . '/class-ajcore-insurance-store.php';
 require_once __DIR__ . '/class-ajcore-insurance-links.php';
 require_once __DIR__ . '/class-ajcore-insurance-mail.php';
+require_once __DIR__ . '/class-ajcore-insurance-history.php';
 require_once __DIR__ . '/class-ajcore-insurance-api.php';
 
 add_action(

@@ -36,6 +36,13 @@ class AJCore_Insurance_Mail {
 	/** Fields of a read policy that go onto the policy record. */
 	const FIELDS = array( 'carrier', 'policy_no', 'policy_type', 'named_insured', 'effective_date', 'expiry_date', 'premium', 'liability_limit', 'dwelling_limit', 'deductible', 'interested_party' );
 
+	/** What an email or paper is (what AJOps may return as "event"). */
+	const EVENTS = array( 'declarations', 'renewal', 'bill', 'payment', 'past_due', 'cancellation', 'reinstatement', 'change', 'certificate', 'application', 'inspection', 'audit', 'other' );
+
+	/** The same for the rule parser's kinds. */
+	const KIND_EVENTS = array( 'renewal' => 'renewal', 'bill' => 'bill', 'payment' => 'payment', 'past_due' => 'past_due', 'cancel_notice' => 'cancellation', 'reinstatement' => 'reinstatement', 'policy_change' => 'change', 'renters_proof' => 'certificate', 'interested_party' => 'certificate', 'application' => 'application', 'underwriting' => 'inspection', 'audit' => 'audit' );
+
+	private static $mentions = null;
 	private static $index = null;
 	private static $known = null;
 
@@ -161,7 +168,7 @@ class AJCore_Insurance_Mail {
 		return false !== $ok;
 	}
 
-	private static function no_key( $no ) {
+	public static function no_key( $no ) {
 		// Progressive writes the same number with and without PGR in front.
 		return preg_replace( '/^PGR(?=\d)/', '', strtoupper( preg_replace( '/[^A-Za-z0-9]/', '', (string) $no ) ) );
 	}
@@ -177,7 +184,7 @@ class AJCore_Insurance_Mail {
 	}
 
 	/** Lookup maps: tenants by Rentec renter id and by unit id, buildings by Rentec property id, owners, policies by number. */
-	private static function index() {
+	public static function index() {
 		if ( null !== self::$index ) {
 			return self::$index;
 		}
@@ -227,12 +234,17 @@ class AJCore_Insurance_Mail {
 		} ) );
 	}
 
+	/** A bill, payment or notice that names a policy without its term: it belongs in the policy's history, it is not a policy paper. */
+	private static function bare( array $p ) {
+		return '' === (string) ( $p['expiry_date'] ?? '' ) && in_array( (string) ( $p['event'] ?? '' ), array( 'bill', 'payment', 'past_due', 'cancellation', 'reinstatement', 'inspection', 'audit', 'application', 'other' ), true );
+	}
+
 	/**
 	 * What all emails and files together say about each policy number: one names the address, another the term. Per
 	 * number: carrier, policy_type, named_insured, the newest term, renter_id / property_id (only when no two disagree),
 	 * ai (read from a paper or email), mail (the newest email naming it), cancelled (the newest notice about it is a cancellation).
 	 */
-	private static function known() {
+	public static function known() {
 		if ( null !== self::$known ) {
 			return self::$known;
 		}
@@ -275,13 +287,15 @@ class AJCore_Insurance_Mail {
 						$w[ $c ] = '' === $w[ $c ] || $v === $w[ $c ] ? $v : '?'; // two different ones: not certain
 					}
 				}
-				$w['ai'] = $w['ai'] || empty( $p['rule'] );
-				if ( '' === $w['mail'] && ! empty( $p['rule'] ) && in_array( $kind, self::POLICY_KINDS, true ) ) {
+				$bare    = self::bare( $p );
+				$w['ai'] = $w['ai'] || ( empty( $p['rule'] ) && ! $bare );
+				if ( '' === $w['mail'] && ( ! empty( $p['rule'] ) ? in_array( $kind, self::POLICY_KINDS, true ) : $bare && 'application' !== $p['event'] ) ) {
 					$w['mail'] = (string) $item['id'];
 				}
-				if ( ! isset( $last[ $k ] ) && in_array( $kind, array( 'cancel_notice', 'reinstatement', 'payment', 'renewal' ), true ) ) {
+				$event = ! empty( $p['event'] ) && 'other' !== $p['event'] ? $p['event'] : ( self::KIND_EVENTS[ $kind ] ?? '' );
+				if ( ! isset( $last[ $k ] ) && in_array( $event, array( 'cancellation', 'reinstatement', 'payment', 'renewal' ), true ) ) {
 					$last[ $k ]     = $at;
-					$w['cancelled'] = 'cancel_notice' === $kind;
+					$w['cancelled'] = 'cancellation' === $event;
 				}
 				$out[ $k ] = $w;
 			}
@@ -353,6 +367,13 @@ class AJCore_Insurance_Mail {
 		$read = ! empty( $item['read_at'] );
 		$list = $read ? AJCore_Insurance_Store::unjson( $item['ai'] ) : self::from_rules( $item, $f );
 		$list = $read && ! $list ? self::named_only( $item, $f ) : $list;
+		if ( $read ) { // a bill or notice proposes a policy only when no paper about it was read, and then only the newest one
+			$list = array_values( array_filter( $list, static function ( $p ) use ( $ix, $item ) {
+				$k = self::no_key( $p['policy_no'] ?? '' );
+				$w = self::known()[ $k ] ?? null;
+				return ! self::bare( $p ) || isset( $ix['policy'][ $k ] ) || ( $w && ! $w['ai'] && $w['mail'] === (string) $item['id'] );
+			} ) );
+		}
 		$one  = 1 === count( $list );
 		$out  = array();
 		foreach ( $list as $p ) {
@@ -408,6 +429,11 @@ class AJCore_Insurance_Mail {
 					$set['expiry_date'] = $r['expiry_date'];
 					if ( '' !== $r['effective_date'] ) {
 						$set['effective_date'] = $r['effective_date'];
+					}
+					foreach ( array( 'premium', 'liability_limit', 'dwelling_limit', 'deductible' ) as $k ) { // the new term's amounts; the old ones stay in the history
+						if ( null !== $r[ $k ] ) {
+							$set[ $k ] = $r[ $k ];
+						}
 					}
 				} elseif ( '' !== $r['expiry_date'] && $r['expiry_date'] < (string) $cur['expiry_date'] ) { // an older term: says nothing new
 					$set = array();
@@ -518,6 +544,111 @@ class AJCore_Insurance_Mail {
 			}
 		}
 		return $out;
+	}
+
+	// ── history ─────────────────────────────────────────────────────────────────
+
+	/**
+	 * Every email and file that names a policy, newest first, by policy number (no_key). What the AI read wins over the
+	 * rule parser. An email with only a billing account number goes to the policies seen with that account.
+	 * shared: the email is about several policies and its amount is not split between them.
+	 */
+	public static function mentions() {
+		if ( null !== self::$mentions ) {
+			return self::$mentions;
+		}
+		$out      = array();
+		$accounts = array(); // account number => policy keys
+		$loose    = array(); // events with an account number only
+		foreach ( is_wp_error( self::ready() ) ? array() : self::all() as $item ) {
+			$f     = AJCore_Insurance_Store::unjson( $item['facts'] );
+			$kind  = (string) $item['kind'];
+			$amt   = null === $item['amount'] || '' === $item['amount'] ? null : (float) $item['amount'];
+			$nos   = self::rule_nos( $f );
+			$paid  = 'payment' === $kind;
+			$day   = substr( (string) $item['received_at'], 0, 10 );
+			$base  = array(
+				'item_id'        => $item['id'],
+				'source'         => (string) ( $item['source'] ?? 'email' ),
+				'rentec'         => isset( $item['ref'] ) ? array( 'account' => $item['account'], 'file_id' => $item['file_id'] ) : null,
+				'subject'        => (string) $item['subject'],
+				'sender'         => (string) $item['sender'],
+				'received_at'    => (string) $item['received_at'],
+				'event'          => self::KIND_EVENTS[ $kind ] ?? 'other',
+				'notice_date'    => $day,
+				'amount_due'     => $paid ? null : $amt,
+				'due_date'       => $paid ? '' : (string) $item['due_date'],
+				'amount_paid'    => $paid ? $amt : null,
+				'paid_date'      => $paid ? ( '' !== (string) $item['due_date'] ? (string) $item['due_date'] : $day ) : '',
+				'receipt_no'     => '',
+				'account_no'     => (string) ( $f['account_no'] ?? '' ),
+				'cancel_date'    => 'cancel_notice' === $kind ? (string) $item['due_date'] : '',
+				'carrier'        => (string) ( $f['carrier'] ?? '' ),
+				'policy_no'      => '',
+				'effective_date' => '',
+				'expiry_date'    => '',
+				'premium'        => null,
+				'document_id'    => 0,
+				'documents'      => self::documents( $item ),
+				'shared'         => false,
+			);
+			$found = array();
+			$empty = array();
+			foreach ( $nos as $no ) {
+				$one = 1 === count( $nos );
+				$found[ self::no_key( $no ) ] = array_merge( $base, array( 'policy_no' => $no, 'effective_date' => $one ? (string) ( $f['term'][0] ?? '' ) : '', 'expiry_date' => $one ? (string) ( $f['term'][1] ?? '' ) : '' ) );
+			}
+			foreach ( ! empty( $item['read_at'] ) ? AJCore_Insurance_Store::unjson( $item['ai'] ) : array() as $p ) {
+				$k = self::no_key( $p['policy_no'] ?? '' );
+				$e = $found[ $k ] ?? $base;
+				foreach ( array( 'policy_no', 'carrier', 'event', 'notice_date', 'amount_due', 'due_date', 'amount_paid', 'paid_date', 'receipt_no', 'account_no', 'cancel_date', 'effective_date', 'expiry_date', 'premium', 'document_id' ) as $c ) {
+					if ( isset( $p[ $c ] ) && '' !== (string) $p[ $c ] && ! ( 'event' === $c && 'other' === $p[ $c ] ) ) {
+						$e[ $c ] = $p[ $c ];
+					}
+				}
+				if ( null !== $e['amount_paid'] && '' === $e['paid_date'] ) {
+					$e['paid_date'] = $e['notice_date'];
+				}
+				if ( '' === $k ) {
+					$empty[] = $e;
+				} else {
+					$found[ $k ] = $e;
+				}
+			}
+			foreach ( array( 'amount_due', 'amount_paid' ) as $c ) { // the same amount on several policies is one amount for all of them
+				$n = array_count_values( array_map( 'strval', array_filter( array_column( $found, $c ) ) ) );
+				foreach ( $found as $k => $e ) {
+					$found[ $k ]['shared'] = $e['shared'] || ( null !== $e[ $c ] && ( $n[ (string) $e[ $c ] ] ?? 0 ) > 1 );
+					$e = $found[ $k ];
+				}
+			}
+			foreach ( $found as $k => $e ) {
+				$out[ $k ][] = $e;
+				if ( '' !== $e['account_no'] ) {
+					$accounts[ $e['account_no'] ][ $k ] = true;
+				}
+			}
+			if ( ! $found ) {
+				foreach ( $empty ? $empty : array( $base ) as $e ) {
+					if ( '' !== $e['account_no'] ) {
+						$loose[] = $e;
+					}
+				}
+			}
+		}
+		foreach ( $loose as $e ) {
+			$keys = array_keys( $accounts[ $e['account_no'] ] ?? array() );
+			foreach ( $keys as $k ) {
+				$out[ $k ][] = array_merge( $e, array( 'shared' => count( $keys ) > 1 ) );
+			}
+		}
+		foreach ( $out as $k => $list ) {
+			usort( $list, static function ( $a, $b ) {
+				return strcmp( $b['notice_date'] . $b['received_at'], $a['notice_date'] . $a['received_at'] );
+			} );
+			$out[ $k ] = $list;
+		}
+		return self::$mentions = $out;
 	}
 
 	// ── calls ───────────────────────────────────────────────────────────────────
@@ -733,6 +864,17 @@ class AJCore_Insurance_Mail {
 				$r[ $k ] = isset( $p[ $k ] ) && is_numeric( $p[ $k ] ) && $p[ $k ] >= 0 ? round( (float) $p[ $k ], 2 ) : null;
 			}
 			$r['interested_party'] = true === ( $p['interested_party'] ?? false );
+			// This email or paper itself, for the policy's history (self::mentions()).
+			$r['event'] = in_array( $p['event'] ?? '', self::EVENTS, true ) ? (string) $p['event'] : '';
+			foreach ( array( 'notice_date', 'due_date', 'paid_date', 'cancel_date' ) as $k ) {
+				$r[ $k ] = self::date( $p[ $k ] ?? '' );
+			}
+			foreach ( array( 'amount_due', 'amount_paid' ) as $k ) {
+				$r[ $k ] = isset( $p[ $k ] ) && is_numeric( $p[ $k ] ) && $p[ $k ] > 0 ? round( (float) $p[ $k ], 2 ) : null;
+			}
+			foreach ( array( 'receipt_no', 'account_no' ) as $k ) {
+				$r[ $k ] = mb_substr( sanitize_text_field( is_scalar( $p[ $k ] ?? '' ) ? (string) ( $p[ $k ] ?? '' ) : '' ), 0, 64 );
+			}
 			$r['document_id']      = (int) ( $p['document_id'] ?? 0 );
 			if ( '' === $r['policy_no'] && '' === $r['carrier'] ) {
 				continue;
@@ -777,7 +919,8 @@ class AJCore_Insurance_Mail {
 		if ( ! self::put( $id, array( 'ai' => wp_json_encode( $list ), 'read_at' => AJCore_Insurance_Store::now(), 'error' => '', 'note' => $note ) ) ) {
 			return new WP_Error( 'ajcore_insurance_mail', 'What was read could not be saved.', array( 'status' => 500 ) );
 		}
-		self::$known = null;
+		self::$known    = null;
+		self::$mentions = null;
 		$item = self::row( $id );
 		foreach ( self::proposals( $item ) as $p ) { // the policy is already on file: its papers go on it
 			if ( 'same' === $p['action'] ) {

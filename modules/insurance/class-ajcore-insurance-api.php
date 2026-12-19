@@ -66,6 +66,8 @@ class AJCore_Insurance_API {
 			array( 'GET', '/ops/insurance/board', 'group=renters|properties|owners|ours (properties = owners + ours, one row per building): one row per tenant, owner or our property with its current policy, status (active, expiring, expired, missing, ...) and upload-link state.' ),
 			array( 'GET', '/ops/insurance/parties', 'Tenants, owners and properties from the Rentec copy (for pickers).' ),
 			array( 'GET', '/ops/insurance/policies/{id}', 'One policy with its documents and history.' ),
+			array( 'GET', '/ops/insurance/policies/{id}/history', 'Every email and file that names the policy, its terms, payments with receipt numbers, and older policies of the same property.' ),
+			array( 'POST', '/ops/insurance/policies/{id}/payments', 'Add a payment (date, amount, receipt_no), or take back one staff added (remove = its id). Returns the history.' ),
 			array( 'POST', '/ops/insurance/policies', 'Create a policy, or update one with id. Optional document_ids[] are filed on it.' ),
 			array( 'POST', '/ops/insurance/policies/{id}/delete', 'Delete a policy (soft); its documents go back to Uploads.' ),
 			array( 'GET', '/ops/insurance/documents', 'status=pending (default) | all; party_key=: uploaded documents.' ),
@@ -97,6 +99,8 @@ class AJCore_Insurance_API {
 		$r( '/board', 'GET', 'board' );
 		$r( '/parties', 'GET', 'parties' );
 		$r( '/policies/(?P<id>\d+)', 'GET', 'policy_get' );
+		$r( '/policies/(?P<id>\d+)/history', 'GET', 'policy_history' );
+		$r( '/policies/(?P<id>\d+)/payments', 'POST', 'policy_payment' );
 		$r( '/policies', 'POST', 'policy_save' );
 		$r( '/policies/(?P<id>\d+)/delete', 'POST', 'policy_delete' );
 		$r( '/documents', 'GET', 'documents' );
@@ -353,6 +357,16 @@ class AJCore_Insurance_API {
 			'documents' => array_map( array( 'AJCore_Insurance_Store', 'document_out' ), $docs ),
 			'history'   => $hist,
 		) );
+	}
+
+	public static function policy_history( WP_REST_Request $req ) {
+		$e = self::off();
+		return $e ? $e : self::reply( AJCore_Insurance_History::get( (int) $req['id'] ) );
+	}
+
+	public static function policy_payment( WP_REST_Request $req ) {
+		$e = self::off();
+		return $e ? $e : self::reply( AJCore_Insurance_History::payment( (int) $req['id'], self::body( $req ) ) );
 	}
 
 	public static function policy_save( WP_REST_Request $req ) {

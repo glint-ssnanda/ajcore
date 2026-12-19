@@ -85,6 +85,14 @@ I005: mailbox to policies
 17. [ ] One-time assignment of the 87 Auto-Owners policies to properties. After that, every bill and renewal connects automatically.
     This was open decision 1 in `ajcore-ra/docs/research/2026-11-15-insurance-hoa-parsing.md`.
 
+I007: insurance assistant and policy history (2026-12-18, code complete, untested)
+
+- [x] AJMCP assistant `insurance` (repo ajmcp-assistants): a data parser, never a chat assistant. AJOps sends `ownInstructions: true`, so its own instructions and knowledge are used.
+- [x] Chosen in AJOps Settings → Insurance (reserved AJMCP link `insurance-ai`); none chosen = the first connected assistant's model with the neutral task role.
+- [x] Each read also returns event, notice_date, amount_due / due_date, amount_paid / paid_date / receipt_no, account_no, cancel_date (kept in `aj_ins_mail.ai`, no schema change).
+- [x] `GET /ops/insurance/policies/{id}/history`, always computed (AJCore_Insurance_History): emails and files, terms with premium and paid, payments, other policies of the property (also never filed ones).
+- [x] Payments: payment emails, exact Finance bank matches (insurer + bill amount, up to 45 days after due), staff entries (`POST .../payments`, in `policies.data`). An amount shared by several policies is shown but not totalled.
+
 I006: agent feed
 18. [ ] Send Appendix A to the agent. Settings: base URL, API key (encrypted, first 5 characters shown), on the owner site only.
 19. [ ] Hourly sync: policies, bills and documents since the last run. Upserts by the agent's IDs, and documents enter the parse queue.
