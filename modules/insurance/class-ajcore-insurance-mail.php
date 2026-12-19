@@ -411,7 +411,10 @@ class AJCore_Insurance_Mail {
 		$f    = AJCore_Insurance_Store::unjson( $item['facts'] );
 		$read = ! empty( $item['read_at'] );
 		$list = $read ? AJCore_Insurance_Store::unjson( $item['ai'] ) : self::from_rules( $item, $f );
-		$list = $read && ! $list ? self::named_only( $item, $f ) : $list;
+		$said = array_filter( $list, static function ( $p ) { // a line with only a billing account proposes no policy
+			return '' !== (string) ( $p['policy_no'] ?? '' ) . (string) ( $p['carrier'] ?? '' );
+		} );
+		$list = $read && ! $said ? self::named_only( $item, $f ) : array_values( $said );
 		if ( $read ) { // a bill or notice proposes a policy only when no paper about it was read, and then only the newest one
 			$list = array_values( array_filter( $list, static function ( $p ) use ( $ix, $item ) {
 				$k = self::no_key( $p['policy_no'] ?? '' );
@@ -929,7 +932,7 @@ class AJCore_Insurance_Mail {
 				$r[ $k ] = mb_substr( sanitize_text_field( is_scalar( $p[ $k ] ?? '' ) ? (string) ( $p[ $k ] ?? '' ) : '' ), 0, 64 );
 			}
 			$r['document_id']      = (int) ( $p['document_id'] ?? 0 );
-			if ( '' === $r['policy_no'] && '' === $r['carrier'] ) {
+			if ( '' === $r['policy_no'] && '' === $r['carrier'] && '' === $r['account_no'] ) { // only an account: mentions() finds its policies
 				continue;
 			}
 			$hit              = (array) apply_filters( 'ajcore_insurance_match', array(), array( 'name' => $r['named_insured'], 'address' => $r['address'], 'email' => 'renters' === $r['policy_type'] ? (string) $sender : '' ) );
@@ -968,6 +971,11 @@ class AJCore_Insurance_Mail {
 		}
 		unset( $p );
 		$note = trim( sanitize_text_field( is_scalar( $b['note'] ?? '' ) ? (string) ( $b['note'] ?? '' ) : '' ) );
+		foreach ( $list as $p ) {
+			if ( '' === $p['policy_no'] && '' !== $p['account_no'] && '' === $note && false === strpos( (string) $item['note'], 'billing account' ) ) {
+				$note = 'Names only a billing account, no policy number';
+			}
+		}
 		$note = '' === $note ? (string) $item['note'] : mb_substr( implode( ' | ', array_filter( array( (string) $item['note'], $note ) ) ), 0, 1000 );
 		if ( ! self::put( $id, array( 'ai' => wp_json_encode( $list ), 'read_at' => AJCore_Insurance_Store::now(), 'error' => '', 'note' => $note ) ) ) {
 			return new WP_Error( 'ajcore_insurance_mail', 'What was read could not be saved.', array( 'status' => 500 ) );
