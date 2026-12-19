@@ -242,6 +242,7 @@ class AJCore_Insurance_API {
 					return strtolower( trim( $x['email'] ) );
 				}, $people ) ) ) );
 				$r            = $row( (string) $first['key'], implode( ', ', array_column( $people, 'name' ) ), implode( ', ', $emails ), (string) $first['property_key'], (string) $first['property_label'], (string) ( $first['kind'] ?? '' ), $pols );
+				$r['suite_label'] = (string) ( $first['suite_label'] ?? '' );
 				$r['tenants'] = $people;
 				$r['link']    = $link;
 				$r['pending'] = $wait;
