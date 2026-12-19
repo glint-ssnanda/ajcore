@@ -10358,7 +10358,7 @@ class AJForms {
 				.ajp-title{font-size:clamp(28px,3.1vw,40px);line-height:1.12;margin:0 0 10px;letter-spacing:-.01em}
 				.ajp-lede{font-size:clamp(17px,1.5vw,19px);line-height:1.5;color:var(--ajp-ink);margin:0 0 14px}
 				.ajp-chips{display:flex;flex-wrap:wrap;gap:6px}
-				.ajp-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:12px;font-weight:600}
+				.ajp-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;background:var(--ajn-surface,#eff6ff);color:var(--ajp-accent,#1d4ed8);font-size:12px;font-weight:600}
 				.ajp-chip.is-time{background:#ecfdf5;color:#047857}
 				.ajp-hero-img{display:block;width:clamp(160px,17vw,240px);height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:18px;background:var(--ajp-card,#fff);box-shadow:0 10px 28px rgba(15,23,42,.08)}
 
@@ -10386,13 +10386,13 @@ class AJForms {
 				.ajp-faq details[open] summary:after{content:"–"}
 				.ajp-faq details p{margin:0;padding:0 16px 14px;color:var(--ajp-ink)}
 				.ajp-reviews{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
-				.ajp-review{margin:0;padding:16px;border:1px solid var(--ajp-line);border-radius:12px;background:#fff}
+				.ajp-review{margin:0;padding:16px;border:1px solid var(--ajp-line);border-radius:12px;background:var(--ajp-card,#fff)}
 				.ajp-review blockquote{margin:6px 0 8px;color:var(--ajp-ink);font-size:15px}
 				.ajp-review figcaption{font-weight:600;font-size:14px}
 				.ajp-stars{color:#f59e0b;letter-spacing:2px}
 
 				/* Side column */
-				.ajp-box{padding:16px 18px;border:1px solid var(--ajp-line);border-radius:14px;background:#fff}
+				.ajp-box{padding:16px 18px;border:1px solid var(--ajp-line);border-radius:14px;background:var(--ajp-card,#fff)}
 				.ajp-box h3{margin:0 0 10px;font-size:15px}
 				.ajp-buy{padding:18px;border:1px solid var(--ajp-line);border-radius:16px;background:var(--ajp-card,#fff);box-shadow:0 14px 34px rgba(15,23,42,.08)}
 				.ajp-buy .ajcore-products-wrap{margin:0!important;padding:0!important}
@@ -12435,12 +12435,12 @@ class AJForms {
 			.ajcore-product-dialog-title{margin:0 40px 12px 0;font-size:22px;line-height:1.25;color:var(--ajp-ink,var(--ajn-heading,#0f172a))}
 			.ajcore-product-dialog-body :is(h3,h4){margin:14px 0 6px;color:var(--ajp-ink,var(--ajn-heading,#0f172a))}
 			.ajcore-product-dialog-body ul{margin:8px 0 12px 20px}
-			.ajcore-product-detail-note{margin-top:14px;padding:10px 12px;border-radius:10px;background:#eff6ff;color:#1e40af;font-size:14px}
+			.ajcore-product-detail-note{margin-top:14px;padding:10px 12px;border-radius:10px;background:var(--ajn-surface,#eff6ff);color:var(--ajp-accent,#1e40af);font-size:14px}
 			.ajcore-product-options{display:grid;gap:6px;margin:4px 0 12px}
 			.ajcore-product-option{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--ajp-line,var(--ajn-border,#dfe6ee));border-radius:10px;cursor:pointer;font-size:15px;line-height:1.3}
 			.ajcore-product-option:has(input:checked){border-color:var(--ajp-accent,#0f7ac6);background:color-mix(in srgb,var(--ajp-accent,#0f7ac6) 8%,#fff)}
 			.ajcore-product-option input{margin:0;accent-color:var(--ajp-accent,#0f7ac6)}
-			.ajcore-product-option-name{flex:1;color:#1f2937;font-weight:600}
+			.ajcore-product-option-name{flex:1;color:var(--ajp-ink,var(--ajn-text,#1f2937));font-weight:600}
 			.ajcore-product-option-price{color:var(--ajp-muted,var(--ajn-muted,#475569));font-weight:700;white-space:nowrap}
 			.ajcore-product-features{list-style:none;margin:2px 0 14px!important;padding:0!important;display:grid;gap:6px}
 			.ajcore-product-features li{position:relative;margin:0!important;padding-left:24px;color:var(--ajp-ink,var(--ajn-text,#334155));font-size:15px;line-height:1.4}
