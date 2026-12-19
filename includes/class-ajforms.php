@@ -5008,13 +5008,13 @@ class AJForms {
 
 	// Portal support contact shown in the footer. Each site runs its own plugin instance, so
 	// this resolves per-site: an explicit ajforms_settings value wins, otherwise the email is
-	// derived from the site's own domain (contactus@<domain>), with the NC LLC Agents details
-	// as the final fallback. Override wholesale with the 'ajcore_portal_support_contact' filter.
+	// derived from the site's own domain (contactus@<domain>). No built-in fallback:
+	// empty phone/email stays empty (hidden downstream). Override wholesale with the 'ajcore_portal_support_contact' filter.
 	private function get_portal_support_contact() {
 		$settings = function_exists( 'ajforms_get_settings' ) ? ajforms_get_settings() : get_option( 'ajforms_settings', array() );
 		$settings = is_array( $settings ) ? $settings : array();
 
-		$phone = ! empty( $settings['portal_support_phone'] ) ? sanitize_text_field( (string) $settings['portal_support_phone'] ) : '(704) 307-2135';
+		$phone = ! empty( $settings['portal_support_phone'] ) ? sanitize_text_field( (string) $settings['portal_support_phone'] ) : '';
 
 		$email = '';
 		if ( ! empty( $settings['portal_support_email'] ) && is_email( $settings['portal_support_email'] ) ) {
@@ -5029,9 +5029,6 @@ class AJForms {
 			if ( ! $is_local ) {
 				$email = 'contactus@' . $host;
 			}
-		}
-		if ( '' === $email ) {
-			$email = 'contactus@ncllcagents.com';
 		}
 
 		$digits   = preg_replace( '/\D+/', '', $phone );
@@ -5614,7 +5611,7 @@ class AJForms {
 			$display_name ? $display_name : '-'
 		);
 		$overview_support     = $this->get_portal_support_contact();
-		$text_url             = 'sms:' . ( '' !== $overview_support['tel_href'] ? $overview_support['tel_href'] : '+17043072135' ) . '?body=' . rawurlencode( $text_message );
+		$text_url = '' !== $overview_support['tel_href'] ? 'sms:' . $overview_support['tel_href'] . '?body=' . rawurlencode( $text_message ) : ''; // empty phone = no Text Us button
 
 		$overview_settings = self::get_portal_overview_settings();
 
@@ -5682,7 +5679,7 @@ class AJForms {
 				<button type="button" class="button aj-portal-billing-portal-button" data-nonce="<?php echo esc_attr( wp_create_nonce( 'ajcore_stripe_customer_portal' ) ); ?>"><?php esc_html_e( 'Payment Methods / AutoPay', 'ajforms' ); ?></button>
 				<a class="button" href="<?php echo esc_url( $services_url ); ?>"><?php esc_html_e( 'Add Services', 'ajforms' ); ?></a>
 				<a class="button" href="<?php echo esc_url( $email_us_url ); ?>"><?php esc_html_e( 'Email Us', 'ajforms' ); ?></a>
-				<a class="button" href="<?php echo esc_url( $text_url ); ?>"><?php esc_html_e( 'Text Us', 'ajforms' ); ?></a>
+				<?php if ( '' !== $text_url ) : ?><a class="button" href="<?php echo esc_url( $text_url ); ?>"><?php esc_html_e( 'Text Us', 'ajforms' ); ?></a><?php endif; ?>
 			</div>
 
 			<?php
@@ -6804,8 +6801,7 @@ class AJForms {
 			$footer_display_name ? $footer_display_name : '-'
 		);
 		$footer_support_contact = $this->get_portal_support_contact();
-		$footer_sms_target      = '' !== $footer_support_contact['tel_href'] ? $footer_support_contact['tel_href'] : '+17043072135';
-		$footer_text_url  = 'sms:' . $footer_sms_target . '?body=' . rawurlencode( $footer_text_message );
+		$footer_text_url = '' !== $footer_support_contact['tel_href'] ? 'sms:' . $footer_support_contact['tel_href'] . '?body=' . rawurlencode( $footer_text_message ) : ''; // empty phone = no Text Us button
 		$footer_email_url = home_url( '/email-us/' );
 
 		ob_start();
@@ -7255,21 +7251,25 @@ class AJForms {
 					.aj-portal-contact-footer .aj-portal-contact-actions{display:flex;gap:10px;flex-wrap:wrap}
 					.aj-portal-contact-footer .button{min-height:38px;padding:9px 16px;font-size:13px}
 				</style>
-				<p>
-					<?php
-					$footer_support = $this->get_portal_support_contact();
-					echo wp_kses_post(
-						sprintf(
-							/* translators: 1: phone number link, 2: email link */
-							__( 'Questions about your account? Call or text us at %1$s, or email %2$s.', 'ajforms' ),
-							'<a href="tel:' . esc_attr( $footer_support['tel_href'] ) . '">' . esc_html( $footer_support['phone'] ) . '</a>',
-							'<a href="mailto:' . esc_attr( $footer_support['email'] ) . '">' . esc_html( $footer_support['email'] ) . '</a>'
-						)
-					);
-					?>
-				</p>
+				<?php
+				$footer_support = $this->get_portal_support_contact();
+				$footer_has_phone = '' !== $footer_support['phone'] && '' !== $footer_support['tel_href'];
+				$footer_has_email = '' !== $footer_support['email'];
+				if ( $footer_has_phone || $footer_has_email ) {
+					echo '<p>';
+					if ( $footer_has_phone && $footer_has_email ) {
+						echo wp_kses_post( sprintf( /* translators: 1: phone number link, 2: email link */ __( 'Questions about your account? Call or text us at %1$s, or email %2$s.', 'ajforms' ), '<a href="tel:' . esc_attr( $footer_support['tel_href'] ) . '">' . esc_html( $footer_support['phone'] ) . '</a>', '<a href="mailto:' . esc_attr( $footer_support['email'] ) . '">' . esc_html( $footer_support['email'] ) . '</a>' ) );
+					} elseif ( $footer_has_phone ) {
+						echo wp_kses_post( sprintf( /* translators: %s: phone number link */ __( 'Questions about your account? Call or text us at %s.', 'ajforms' ), '<a href="tel:' . esc_attr( $footer_support['tel_href'] ) . '">' . esc_html( $footer_support['phone'] ) . '</a>' ) );
+					} else {
+						echo wp_kses_post( sprintf( /* translators: %s: email link */ __( 'Questions about your account? Email %s.', 'ajforms' ), '<a href="mailto:' . esc_attr( $footer_support['email'] ) . '">' . esc_html( $footer_support['email'] ) . '</a>' ) );
+					}
+					echo '</p>';
+				}
+				// Neither set: render no contact paragraph (no broken tel:/mailto: links).
+				?>
 				<div class="aj-portal-contact-actions">
-					<a class="button" href="<?php echo esc_url( $footer_text_url ); ?>"><?php esc_html_e( 'Text Us', 'ajforms' ); ?></a>
+					<?php if ( '' !== $footer_text_url ) : ?><a class="button" href="<?php echo esc_url( $footer_text_url ); ?>"><?php esc_html_e( 'Text Us', 'ajforms' ); ?></a><?php endif; ?>
 					<a class="button" href="<?php echo esc_url( $footer_email_url ); ?>"><?php esc_html_e( 'Email Us', 'ajforms' ); ?></a>
 				</div>
 			</div>

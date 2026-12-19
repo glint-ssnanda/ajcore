@@ -397,7 +397,7 @@ class AJForms_Leads_List_Table extends WP_List_Table {
 
 				// Email / Text: opens the AJOps Leads page with the AI draft + preview window for this lead
 				// (AJOps owns AJMCP drafting and AJPhone sending). Shown only when the lead has the channel.
-				$ops_base = untrailingslashit( (string) apply_filters( 'ajcore_ops_url', get_option( 'ajcore_ops_url', 'https://ops.ncllcagents.com' ) ) );
+				$ops_base = ajcore_get_ops_url();
 				if ( '' !== $ops_base ) {
 					$compose_link = function ( $channel, $label ) use ( $ops_base, $lead_id ) {
 						$url = add_query_arg( array( 'compose' => $channel, 'lead' => $lead_id ), $ops_base . '/leads' );

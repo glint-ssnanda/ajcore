@@ -427,7 +427,10 @@ if ( ! function_exists( 'ajforms_get_settings_defaults' ) ) {
 			'cloudflare_api_token'          => '',
 			'cloudflare_account_id'         => '',
 			'cloudflare_zone_id'            => '',
-			'webhook_url'                   => '',
+			'webhook_url'                     => '',
+		'portal_support_phone'            => '',
+		'portal_support_email'            => '',
+		'ajcore_ops_url'                  => '',
 			'asana_enabled'                 => '0',
 			'asana_personal_access_token'   => '',
 			'asana_workspace_gid'           => '',
@@ -587,6 +590,20 @@ if ( ! function_exists( 'ajforms_get_settings' ) ) {
 		}
 
 		return $settings;
+	}
+}
+
+if ( ! function_exists( 'ajcore_get_ops_url' ) ) {
+	function ajcore_get_ops_url() {
+		$settings = function_exists( 'ajforms_get_settings' ) ? ajforms_get_settings() : array();
+		$ops_url = isset( $settings['ajcore_ops_url'] ) ? trim( (string) $settings['ajcore_ops_url'] ) : '';
+		if ( '' === $ops_url ) {
+			// Legacy standalone option, honored until the settings field is set.
+			$ops_url = trim( (string) get_option( 'ajcore_ops_url', '' ) );
+		}
+		// No built-in fallback: empty means AJOps buttons/links stay hidden.
+		$ops_url = trim( (string) apply_filters( 'ajcore_ops_url', $ops_url ) );
+		return '' === $ops_url ? '' : untrailingslashit( $ops_url );
 	}
 }
 
