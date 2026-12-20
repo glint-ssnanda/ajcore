@@ -363,7 +363,7 @@ class AJCore_Insurance_Mail {
 			$p[ $k ] = '' !== (string) ( $p[ $k ] ?? '' ) ? $p[ $k ] : $w[ $k ];
 		}
 		$from = (string) ( $p['effective_date'] ?? '' );
-		if ( '' === (string) ( $p['expiry_date'] ?? '' ) && ( '' === $from || $from === $w['effective_date'] ) ) {
+		if ( empty( $p['no_fixed_expiry'] ) && '' === (string) ( $p['expiry_date'] ?? '' ) && ( '' === $from || $from === $w['effective_date'] ) ) {
 			$p['effective_date'] = $w['effective_date'];
 			$p['expiry_date']    = $w['expiry_date'];
 		}
@@ -465,8 +465,10 @@ class AJCore_Insurance_Mail {
 			foreach ( self::FIELDS as $k ) {
 				$r[ $k ] = $p[ $k ] ?? ( in_array( $k, array( 'premium', 'liability_limit', 'dwelling_limit', 'deductible' ), true ) ? null : ( 'interested_party' === $k ? false : '' ) );
 			}
+			$r['no_fixed_expiry'] = ! empty( $p['no_fixed_expiry'] );
+			$r['vision_conflict'] = ! empty( $p['vision_conflict'] );
 			$r['document_id'] = (int) ( $p['document_id'] ?? 0 );
-			$cur              = $ix['policy'][ self::no_key( $r['policy_no'] ) ] ?? null;
+			$cur              = $r['vision_conflict'] ? null : ( $ix['policy'][ self::no_key( $r['policy_no'] ) ] ?? null );
 			$set              = array();
 			if ( $cur ) {
 				foreach ( array_diff( self::FIELDS, array( 'policy_no', 'interested_party' ) ) as $k ) {
@@ -507,6 +509,9 @@ class AJCore_Insurance_Mail {
 			$sure       = $ended ? $then || $building : ( 'tenant' === $r['matched'] || $building ) && '' !== $end && empty( $p['cancelled'] );
 			$r['ended'] = 'create' === $r['action'] && $ended;
 			$r['ready'] = 'update' === $r['action'] || ( 'create' === $r['action'] && $sure && '' !== $r['policy_no'] );
+			if ( $r['vision_conflict'] ) {
+				$r['ready'] = false;
+			}
 			$r['cancelled'] = ! empty( $p['cancelled'] );
 			$out[]      = $r;
 		}
@@ -806,7 +811,7 @@ class AJCore_Insurance_Mail {
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 180 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
 		}
-		$m = $zoho->intake_message( (string) $item['message_id'], $mailbox );
+		$m = $zoho->intake_message( (string) $item['message_id'], $mailbox, true );
 		if ( is_wp_error( $m ) ) {
 			return new WP_Error( 'ajcore_insurance_mail', $m->get_error_message(), array( 'status' => 424 ) );
 		}
@@ -928,7 +933,10 @@ class AJCore_Insurance_Mail {
 			}
 			$r['policy_type']    = isset( AJCore_Insurance_Store::TYPES[ (string) ( $p['policy_type'] ?? '' ) ] ) ? (string) $p['policy_type'] : '';
 			$r['effective_date'] = self::date( $p['effective_date'] ?? '' );
-			$r['expiry_date']    = self::date( $p['expiry_date'] ?? '' );
+			$r['no_fixed_expiry'] = true === ( $p['no_fixed_expiry'] ?? false );
+			$r['expiry_date']     = $r['no_fixed_expiry'] ? '' : self::date( $p['expiry_date'] ?? '' );
+			$r['vision_conflict'] = true === ( $p['vision_conflict'] ?? false );
+			$r['extraction']      = in_array( $p['extraction'] ?? '', array( 'Text/OCR', 'Vision', 'Text/OCR + Vision', 'Text/OCR (vision unavailable)' ), true ) ? $p['extraction'] : '';
 			foreach ( array( 'premium', 'liability_limit', 'dwelling_limit', 'deductible' ) as $k ) {
 				$r[ $k ] = isset( $p[ $k ] ) && is_numeric( $p[ $k ] ) && $p[ $k ] >= 0 ? round( (float) $p[ $k ], 2 ) : null;
 			}
@@ -1021,6 +1029,9 @@ class AJCore_Insurance_Mail {
 	}
 
 	private static function file_one( array $item, array $p ) {
+		if ( ! empty( $p['vision_conflict'] ) ) {
+			return new WP_Error( 'ajcore_insurance_review', 'Review conflicting document values before filing.', array( 'status' => 409 ) );
+		}
 		if ( 'same' === $p['action'] ) {
 			return $p['policy_id'];
 		}

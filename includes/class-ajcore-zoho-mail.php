@@ -914,7 +914,7 @@ class AJCore_Zoho_Mail {
 	 * group mail is also delivered into each member's own mailbox, so the copy is found there by subject and time (same approach as
 	 * the Toolbox app) and read through the regular account endpoints. Returns [ account, folder, id ] or null ($debug says why).
 	 */
-	private function locate_message( $message_id, array $details, &$debug ) {
+	private function locate_message( $message_id, array $details, &$debug, $insurance = false ) {
 		$acct   = trim( (string) $this->get_settings()['zoho_mail_account_id'] );
 		$folder = self::deep_string( $details, array( 'folderId' ) );
 		if ( '' !== $folder && '' !== $acct ) {
@@ -991,6 +991,12 @@ class AJCore_Zoho_Mail {
 		if ( $plain && $to_key( $plain ) !== $keys[0] ) {
 			$keys[] = $to_key( $plain );
 		}
+		// A broad subject search can return many unrelated results. Only accept a
+		// sender-search hit with the exact subject, address and a close timestamp.
+		$sender_key = $insurance && is_email( $from ) ? 'from:' . $from : '';
+		if ( '' !== $sender_key ) {
+			$keys[] = $sender_key;
+		}
 		$want = strtolower( trim( html_entity_decode( $bare, ENT_QUOTES, 'UTF-8' ) ) );
 		$when = strtotime( $this->timestamp_to_mysql( self::deep_find( $details, 'createdAt' ) ) . ' UTC' );
 		$best = null;
@@ -998,8 +1004,11 @@ class AJCore_Zoho_Mail {
 		$seen = 0;
 		$same = 0;
 		foreach ( $keys as $key ) {
-			if ( $seen > 0 ) {
-				break; // the previous search found mail; its result stands
+			if ( $best && $gap <= 6 * HOUR_IN_SECONDS ) {
+				break;
+			}
+			if ( $seen > 0 && $key !== $sender_key ) {
+				continue;
 			}
 		// Many mails share one subject (every Lowe's receipt), so page through the results (200 each, up to 1000) until a copy at the right time turns up.
 		for ( $start = 0; $start < 1000; $start += 200 ) {
@@ -1028,6 +1037,9 @@ class AJCore_Zoho_Mail {
 				$same++;
 				$ms = isset( $r['receivedTime'] ) ? (float) $r['receivedTime'] : 0;
 				$d  = ( $when && $ms ) ? abs( ( $ms > 1e11 ? $ms / 1000 : $ms ) - $when ) : PHP_INT_MAX;
+				if ( $insurance && ( $sub !== $want || '' === $from || $from !== self::email_only( $r['fromAddress'] ?? '' ) || $d > 2 * HOUR_IN_SECONDS ) ) {
+					continue;
+				}
 				if ( null === $gap || $d < $gap ) {
 					$gap  = $d;
 					$best = $r;
@@ -1204,10 +1216,10 @@ class AJCore_Zoho_Mail {
 
 	/**
 	 * One message in the pipeline's normalized shape: subject, sender, date, snippet, plain-text body and its PDF
-	 * attachments (filename, attachment_id, size); photos: the same for JPG, PNG, WebP and HEIC, inline images left out. Body and attachments live behind the login's own account endpoints,
+	 * attachments (filename, attachment_id, size); photos: the same for JPG, PNG, WebP and HEIC, inline images included only for insurance. Body and attachments live behind the login's own account endpoints,
 	 * using the real folderId the Shared Mailbox API reports.
 	 */
-	public function intake_message( $message_id, $address = '' ) {
+	public function intake_message( $message_id, $address = '', $insurance = false ) {
 		$details = $this->get_message( $message_id, $address );
 		if ( is_wp_error( $details ) ) {
 			return $details;
@@ -1234,7 +1246,7 @@ class AJCore_Zoho_Mail {
 		// fallback. An empty list with no error is final unless Zoho flags the message as having attachments.
 		$att_debug = array(); // why the attachment list could not be read; empty when it was
 		$photos    = array();
-		$shared    = $this->shared_pdf_attachments( (string) $message_id, $address, $photos );
+		$shared    = $this->shared_pdf_attachments( (string) $message_id, $address, $photos, $insurance );
 		$has_flag  = self::deep_find( $details, 'hasAttachments' );
 		if ( is_wp_error( $shared ) ) {
 			$att_debug[] = 'shared mailbox attachment list: ' . $shared->get_error_message();
@@ -1243,7 +1255,7 @@ class AJCore_Zoho_Mail {
 		}
 		$photos_shared = (bool) $photos; // already listed there: not listed twice
 		if ( is_wp_error( $shared ) || ( ! $pdfs && ! $photos && in_array( $has_flag, array( true, 1, '1', 'true' ), true ) ) ) {
-			$loc = $this->locate_message( (string) $message_id, $details, $att_debug );
+			$loc = $this->locate_message( (string) $message_id, $details, $att_debug, $insurance );
 			if ( ! $loc ) {
 				$att_debug[] = 'message copy not found in your own mailbox';
 			} else {
@@ -1262,7 +1274,7 @@ class AJCore_Zoho_Mail {
 						$one = array( 'filename' => $name, 'attachment_id' => (string) $a['attachmentId'], 'size' => isset( $a['attachmentSize'] ) ? (int) $a['attachmentSize'] : 0 );
 						if ( 0 === strcasecmp( substr( $name, -4 ), '.pdf' ) ) {
 							$pdfs[] = $one;
-						} elseif ( ! $photos_shared && empty( $a['isInline'] ) && empty( $a['isAttachmentInline'] ) && self::is_photo_name( $name ) ) {
+						} elseif ( ! $photos_shared && ( $insurance || ( empty( $a['isInline'] ) && empty( $a['isAttachmentInline'] ) ) ) && self::is_photo_name( $name ) ) {
 							$photos[] = $one;
 						}
 					}
@@ -1315,7 +1327,7 @@ class AJCore_Zoho_Mail {
 	 * then "Get a Message" with includeAttachments=true. Inline images are skipped. When Zoho names PDFs but gives no id
 	 * to download them, the error names the files, so the pipeline still shows what is attached. $photos gets the photos.
 	 */
-	private function shared_pdf_attachments( $message_id, $address = '', &$photos = array() ) {
+	private function shared_pdf_attachments( $message_id, $address = '', &$photos = array(), $insurance = false ) {
 		$names  = array();
 		$errors = array();
 		foreach ( array( array( '/messages/' . rawurlencode( $message_id ) . '/attachments', array() ), array( '/messages/' . rawurlencode( $message_id ), array( 'includeAttachments' => 'true' ) ) ) as $call ) {
@@ -1326,9 +1338,15 @@ class AJCore_Zoho_Mail {
 			}
 			$out  = array();
 			$pics = array();
-			foreach ( self::attachment_items( isset( $data['data'] ) ? $data['data'] : $data ) as $a ) {
+			foreach ( self::attachment_items( isset( $data['data'] ) ? $data['data'] : $data, 0, $insurance ) as $a ) {
+				if ( $insurance && ! self::is_photo_name( $a['name'] ) && preg_match( '~^(?:image/)?(jpe?g|png|webp|heic|heif)$~i', $a['type'], $format ) ) {
+					$a['name'] .= '.' . strtolower( $format[1] );
+				}
 				$is_pdf = 0 === strcasecmp( substr( $a['name'], -4 ), '.pdf' ) || false !== stripos( $a['type'], 'pdf' );
 				if ( ! $is_pdf ) {
+					if ( $insurance && $a['size'] > 0 && $a['size'] < AJCore_Insurance_Mail::MIN_PHOTO ) {
+						continue; // A small signature image must not suppress the mailbox fallback.
+					}
 					if ( '' !== $a['id'] && self::is_photo_name( $a['name'] ) ) {
 						$pics[] = array( 'filename' => $a['name'], 'attachment_id' => 's:' . $a['id'], 'size' => $a['size'] );
 					}
@@ -1355,8 +1373,8 @@ class AJCore_Zoho_Mail {
 		return $errors && count( $errors ) > 1 ? new WP_Error( 'zoho_mail_api_error', implode( ' | ', $errors ) ) : array();
 	}
 
-	/** Attachment-like items anywhere in a Zoho reply: id ('' when none), name, size, type; inline images skipped. */
-	private static function attachment_items( $node, $depth = 0 ) {
+	/** Attachment-like items anywhere in a Zoho reply: id ('' when none), name, size, type; insurance also checks inline proof. */
+	private static function attachment_items( $node, $depth = 0, $insurance = false ) {
 		$out = array();
 		if ( ! is_array( $node ) || $depth > 8 ) {
 			return $out;
@@ -1372,11 +1390,14 @@ class AJCore_Zoho_Mail {
 					break;
 				}
 			}
+			if ( $insurance && '' === $name && ! empty( $it['attachmentId'] ) ) {
+				$name = 'attachment';
+			}
 			if ( '' === $name ) {
-				$out = array_merge( $out, self::attachment_items( $it, $depth + 1 ) );
+				$out = array_merge( $out, self::attachment_items( $it, $depth + 1, $insurance ) );
 				continue;
 			}
-			if ( ! empty( $it['isAttachmentInline'] ) ) {
+			if ( ! $insurance && ! empty( $it['isAttachmentInline'] ) ) {
 				continue;
 			}
 			$id = '';
@@ -1387,7 +1408,8 @@ class AJCore_Zoho_Mail {
 				}
 			}
 			$type = '';
-			foreach ( array( 'contentType', 'attachmentType', 'attachmentFileType', 'attachmentFormat', 'mimeType' ) as $k ) {
+			$type_keys = $insurance ? array( 'attachmentFormat', 'contentType', 'mimeType', 'attachmentType', 'attachmentFileType' ) : array( 'contentType', 'attachmentType', 'attachmentFileType', 'attachmentFormat', 'mimeType' );
+			foreach ( $type_keys as $k ) {
 				if ( ! empty( $it[ $k ] ) && is_string( $it[ $k ] ) ) {
 					$type = $it[ $k ];
 					break;
