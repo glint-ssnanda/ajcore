@@ -7067,7 +7067,7 @@ class AJForms {
 				.ajcore-portal-shell .aj-portal-quick-actions{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 18px}
 				.ajcore-portal-shell .aj-portal-inline-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 				.ajcore-portal-shell .aj-portal-action-button{min-height:38px;padding:10px 17px;font-size:14px;box-shadow:none}
-				.ajcore-portal-shell .aj-portal-action-resume{min-height:48px;padding:13px 24px;background:linear-gradient(135deg,#16a34a 0%,#10b981 100%)!important;color:var(--ajn-button-text,#fff)!important;box-shadow:0 18px 36px rgba(16,185,129,.24)!important}
+				.ajcore-portal-shell .aj-portal-action-resume{min-height:48px;padding:13px 24px;background:linear-gradient(135deg,#16a34a 0%,#10b981 100%)!important;color:#fff!important;box-shadow:0 18px 36px rgba(16,185,129,.24)!important}
 				.ajcore-portal-shell .aj-portal-action-cancel{min-height:38px;padding:9px 16px;background:#fee2e2!important;color:#991b1b!important;border:1px solid #fecaca!important;box-shadow:none!important}
 
 				.ajcore-portal-shell .aj-portal-empty-state{position:relative;overflow:hidden;border:1px solid color-mix(in srgb,var(--ajp-accent,#3157ff) 14%,#fff);border-radius:28px;padding:30px;background:linear-gradient(180deg,#fff 0%,color-mix(in srgb,var(--ajp-accent,#3157ff) 4%,#fff) 100%);box-shadow:0 24px 64px rgba(15,23,42,.075);width:min(900px,100%)}
