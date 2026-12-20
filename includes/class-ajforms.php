@@ -14470,7 +14470,7 @@ class AJForms {
 			<div class="ajforms-display-block ajforms-heading-block">
 				<<?php echo esc_attr( $heading_level ); ?> style="margin:0 0 8px;color:var(--ajforms-text);line-height:1.2;"><?php echo esc_html( $field_data['label'] ); ?></<?php echo esc_attr( $heading_level ); ?>>
 				<?php if ( '' !== $field_data['note_text'] ) : ?>
-					<p style="margin:0;color:#64748b;line-height:1.55;"><?php echo esc_html( $field_data['note_text'] ); ?></p>
+					<p style="margin:0;color:#64748b;font-size:max(14px,1em);line-height:1.55;"><?php echo esc_html( $field_data['note_text'] ); ?></p>
 				<?php endif; ?>
 			</div>
 			<?php
@@ -14480,7 +14480,7 @@ class AJForms {
 				<?php if ( '' !== $field_data['label'] ) : ?>
 					<strong style="display:block;margin-bottom:5px;"><?php echo esc_html( $field_data['label'] ); ?></strong>
 				<?php endif; ?>
-				<p style="margin:0;color:#4b5563;line-height:1.55;"><?php echo esc_html( $field_data['note_text'] ); ?></p>
+				<p style="margin:0;color:#4b5563;font-size:max(14px,1em);line-height:1.55;"><?php echo esc_html( $field_data['note_text'] ); ?></p>
 			</div>
 			<?php
 		elseif ( 'container' === $field_type ) :
@@ -14490,7 +14490,7 @@ class AJForms {
 					<strong style="display:block;margin-bottom:6px;color:var(--ajforms-text);font-size:18px;"><?php echo esc_html( $field_data['label'] ); ?></strong>
 				<?php endif; ?>
 				<?php if ( '' !== $field_data['note_text'] ) : ?>
-					<p style="margin:0 <?php echo ! empty( $child_fields ) ? '0 16px' : '0'; ?>;color:#64748b;line-height:1.55;"><?php echo esc_html( $field_data['note_text'] ); ?></p>
+					<p style="margin:0 <?php echo ! empty( $child_fields ) ? '0 16px' : '0'; ?>;color:#64748b;font-size:max(14px,1em);line-height:1.55;"><?php echo esc_html( $field_data['note_text'] ); ?></p>
 				<?php endif; ?>
 				<?php if ( ! empty( $child_fields ) ) : ?>
 					<div class="ajforms-container-children" style="display:grid;gap:18px;margin-top:18px;">
@@ -14510,7 +14510,7 @@ class AJForms {
 									</label>
 									<?php echo $this->render_frontend_field_control( $child_field ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 									<?php if ( '' !== $child_field['help_text'] ) : ?>
-										<p style="margin-top:6px;color:#646970;font-size:12px;"><?php echo esc_html( $child_field['help_text'] ); ?></p>
+										<p style="margin-top:6px;color:#646970;font-size:14px;line-height:1.45;"><?php echo esc_html( $child_field['help_text'] ); ?></p>
 									<?php endif; ?>
 								<?php endif; ?>
 							</div>
@@ -14539,14 +14539,14 @@ class AJForms {
 		elseif ( 'checkboxes' === $field_type ) :
 			$posted_array = is_array( $posted_value ) ? $posted_value : array();
 			?>
-			<div id="<?php echo esc_attr( $field_id ); ?>" class="ajforms-choice-list ajforms-checkbox-list" style="display:grid;gap:10px;max-width:900px;">
+			<div id="<?php echo esc_attr( $field_id ); ?>" class="ajforms-choice-list ajforms-checkbox-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px 18px;max-width:900px;">
 				<?php foreach ( $options as $option ) : ?>
 					<?php
 					$option_label = is_array( $option ) && isset( $option['label'] ) ? $option['label'] : $option;
 					$option_value = is_array( $option ) && isset( $option['value'] ) ? $option['value'] : $option_label;
 					?>
-					<label style="display:flex;align-items:center;gap:12px;color:var(--ajforms-text);font-size:18px;line-height:1.35;font-weight:600;cursor:pointer;">
-						<input type="checkbox" name="<?php echo esc_attr( $field_id ); ?>[]" value="<?php echo esc_attr( $option_value ); ?>" <?php checked( in_array( $option_value, $posted_array, true ) ); ?> style="width:22px;height:22px;flex:0 0 auto;accent-color:var(--ajforms-primary);">
+					<label style="display:flex;align-items:flex-start;gap:12px;color:var(--ajforms-text);font-size:18px;line-height:1.35;font-weight:600;cursor:pointer;">
+						<input type="checkbox" name="<?php echo esc_attr( $field_id ); ?>[]" value="<?php echo esc_attr( $option_value ); ?>" <?php checked( in_array( $option_value, $posted_array, true ) ); ?> style="width:22px;height:22px;flex:0 0 auto;margin-top:1px;accent-color:var(--ajforms-primary);">
 						<span><?php echo esc_html( $option_label ); ?></span>
 					</label>
 				<?php endforeach; ?>
@@ -14697,7 +14697,7 @@ class AJForms {
 						</label>
 						<?php echo $this->render_frontend_field_control( $field_data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 						<?php if ( '' !== $field_data['help_text'] ) : ?>
-							<p style="margin-top:10px;color:#646970;font-size:13px;"><?php echo esc_html( $field_data['help_text'] ); ?></p>
+							<p style="margin-top:10px;color:#646970;font-size:14px;line-height:1.45;"><?php echo esc_html( $field_data['help_text'] ); ?></p>
 						<?php endif; ?>
 					</section>
 					<?php $step_counter++; ?>
@@ -14718,7 +14718,7 @@ class AJForms {
 								</label>
 								<?php echo $this->render_frontend_field_control( $field_data ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 								<?php if ( '' !== $field_data['help_text'] ) : ?>
-									<p style="margin-top:8px;color:#646970;font-size:13px;"><?php echo esc_html( $field_data['help_text'] ); ?></p>
+									<p style="margin-top:8px;color:#646970;font-size:14px;line-height:1.45;"><?php echo esc_html( $field_data['help_text'] ); ?></p>
 								<?php endif; ?>
 							</div>
 						<?php endforeach; ?>
@@ -15223,15 +15223,15 @@ class AJForms {
 							</select>
 
 						<?php elseif ( 'checkboxes' === $field_type ) : ?>
-							<div id="<?php echo esc_attr( $field_id ); ?>">
+							<div id="<?php echo esc_attr( $field_id ); ?>" class="ajforms-choice-list ajforms-checkbox-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px 18px;max-width:900px;">
 								<?php
 								$posted_array = is_array( $posted_value ) ? $posted_value : array();
 								foreach ( $options as $option ) :
 									$option_label = is_array( $option ) && isset( $option['label'] ) ? $option['label'] : $option;
 									$option_value = is_array( $option ) && isset( $option['value'] ) ? $option['value'] : $option_label;
 									?>
-									<label style="display:block; margin-bottom:6px;color:var(--ajforms-text);">
-										<input type="checkbox" name="<?php echo esc_attr( $field_id ); ?>[]" value="<?php echo esc_attr( $option_value ); ?>" <?php checked( in_array( $option_value, $posted_array, true ) ); ?>>
+									<label style="display:flex;align-items:flex-start;gap:10px;color:var(--ajforms-text);line-height:1.4;cursor:pointer;">
+										<input type="checkbox" name="<?php echo esc_attr( $field_id ); ?>[]" value="<?php echo esc_attr( $option_value ); ?>" <?php checked( in_array( $option_value, $posted_array, true ) ); ?> style="flex:0 0 auto;margin-top:3px;accent-color:var(--ajforms-primary);">
 										<?php echo esc_html( $option_label ); ?>
 									</label>
 								<?php endforeach; ?>
@@ -15291,7 +15291,7 @@ class AJForms {
 						<?php endif; ?>
 
 						<?php if ( '' !== $help_text ) : ?>
-							<p style="margin-top:6px;color:#646970;font-size:12px;"><?php echo esc_html( $help_text ); ?></p>
+							<p style="margin-top:6px;color:#646970;font-size:14px;line-height:1.45;"><?php echo esc_html( $help_text ); ?></p>
 						<?php endif; ?>
 					</div>
 				<?php endforeach; ?>
