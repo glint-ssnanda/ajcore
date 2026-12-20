@@ -551,6 +551,18 @@ class AJCore_Insurance_Mail {
 		return 'expired';
 	}
 
+	/** What the AI read, as saved and without empty fields, for staff to see; null = not read. */
+	private static function facts_read( array $item ) {
+		if ( empty( $item['read_at'] ) ) {
+			return null;
+		}
+		return array_values( array_filter( array_map( static function ( $p ) {
+			return array_filter( array_diff_key( (array) $p, array( 'document_id' => 1, 'renter_id' => 1, 'property_id' => 1 ) ), static function ( $v ) {
+				return null !== $v && '' !== $v && false !== $v;
+			} );
+		}, AJCore_Insurance_Store::unjson( $item['ai'] ) ) ) );
+	}
+
 	private static function out( array $item ) {
 		$props = self::proposals( $item );
 		$f     = AJCore_Insurance_Store::unjson( $item['facts'] );
@@ -570,6 +582,7 @@ class AJCore_Insurance_Mail {
 			'property_name' => (string) $item['property_name'],
 			'tenant'        => (string) $item['tenant'],
 			'read_at'       => $item['read_at'],
+			'read'          => self::facts_read( $item ),
 			'error'         => (string) $item['error'],
 			'note'          => (string) $item['note'],
 			'to_read'       => $todo,
