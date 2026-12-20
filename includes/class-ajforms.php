@@ -1179,7 +1179,7 @@ class AJForms {
 						printf(
 							/* translators: %s: link to reset the password */
 							esc_html__( 'Use the email address on your client account. If you forgot your password, %s. If you no longer have access to that email address, contact us and we will update it.', 'ajforms' ),
-							'<a href="' . esc_url( wp_lostpassword_url( $this->get_customer_portal_url() ) ) . '">' . esc_html__( 'reset it here', 'ajforms' ) . '</a>'
+							'<a href="' . esc_url( wp_lostpassword_url( $this->get_customer_portal_url() ) ) . '" style="color:var(--ajn-link,var(--ajp-accent,var(--primary,#2563eb)));">' . esc_html__( 'reset it here', 'ajforms' ) . '</a>'
 						);
 					?>
 				<?php endif; ?>
@@ -1190,13 +1190,13 @@ class AJForms {
 			</p>
 			<p style="margin:0;">
 				<?php
-					$contact_link = '<a href="' . esc_url( $contact_url ) . '">' . esc_html__( 'Contact us', 'ajforms' ) . '</a>';
+					$contact_link = '<a href="' . esc_url( $contact_url ) . '" style="color:var(--ajn-link,var(--ajp-accent,var(--primary,#2563eb)));">' . esc_html__( 'Contact us', 'ajforms' ) . '</a>';
 					if ( '' !== $phone && '' !== $tel_href ) {
 						printf(
 							/* translators: 1: link to the contact page, 2: phone number link */
 							esc_html__( 'Still stuck? %1$s or call/text %2$s.', 'ajforms' ),
 							$contact_link, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
-							'<a href="tel:' . esc_attr( $tel_href ) . '">' . esc_html( $phone ) . '</a>'
+							'<a href="tel:' . esc_attr( $tel_href ) . '" style="color:var(--ajn-link,var(--ajp-accent,var(--primary,#2563eb)));">' . esc_html( $phone ) . '</a>'
 						);
 					} else {
 						/* translators: %s: link to the contact page */
@@ -1243,7 +1243,7 @@ class AJForms {
 				background:
 					radial-gradient(circle at top left, rgba(14, 165, 233, 0.16), transparent 34rem),
 					radial-gradient(circle at top right, rgba(99, 102, 241, 0.18), transparent 36rem),
-					linear-gradient(180deg, color-mix(in srgb,var(--ajp-accent,#3157ff) 4%,#fff) 0%, color-mix(in srgb,var(--ajp-accent,#3157ff) 8%,#fff) 100%);
+					linear-gradient(180deg, color-mix(in srgb,var(--ajp-accent,var(--primary,#3157ff)) 4%,#fff) 0%, color-mix(in srgb,var(--ajp-accent,var(--primary,#3157ff)) 8%,#fff) 100%);
 				color: #0f172a;
 				font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 			}
@@ -1310,9 +1310,9 @@ class AJForms {
 			body.login input[type="text"]:focus,
 			body.login input[type="password"]:focus,
 			body.login input[type="email"]:focus {
-				border-color: var(--ajp-accent,#2563eb);
+				border-color: var(--ajp-accent,var(--primary,#2563eb));
 				background: #fff;
-				box-shadow: 0 0 0 3px color-mix(in srgb,var(--ajp-accent,#2563eb) 14%,transparent);
+				box-shadow: 0 0 0 3px color-mix(in srgb,var(--ajp-accent,var(--primary,#2563eb)) 14%,transparent);
 			}
 			body.login .button.wp-hide-pw {
 				color: #475569;
@@ -1322,16 +1322,16 @@ class AJForms {
 				padding: 0 22px;
 				border: 0;
 				border-radius: 999px;
-				background: var(--ajn-button-bg,var(--ajp-accent,#0f7ac6));
+				background: var(--ajn-button-bg,var(--ajp-accent,var(--primary,#0f7ac6)));
 				color: var(--ajn-button-text,#fff);
 				font-size: 15px;
 				font-weight: 800;
-				box-shadow: 0 14px 32px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)) 28%,transparent);
+				box-shadow: 0 14px 32px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,var(--primary,#0f7ac6))) 28%,transparent);
 			}
 			body.login .button-primary:hover,
 			body.login .button-primary:focus {
-				background: var(--ajn-button-bg-hover,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)));
-				box-shadow: 0 16px 36px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)) 34%,transparent);
+				background: var(--ajn-button-bg-hover,var(--ajn-button-bg,var(--ajp-accent,var(--primary,#0f7ac6))));
+				box-shadow: 0 16px 36px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,var(--primary,#0f7ac6))) 34%,transparent);
 			}
 			body.login #nav,
 			body.login #backtoblog {
@@ -1347,7 +1347,7 @@ class AJForms {
 			body.login #nav a:hover,
 			body.login #backtoblog a:hover,
 			body.login .privacy-policy-page-link a:hover {
-				color: var(--ajp-accent,#2563eb);
+				color: var(--ajp-accent,var(--primary,#2563eb));
 			}
 			body.login .message,
 			body.login .notice,
@@ -1367,7 +1367,7 @@ class AJForms {
 				margin: 18px auto 40px;
 			}
 			body.login .ajcore-portal-help a {
-				color: var(--ajp-accent,#2563eb);
+				color: var(--ajp-accent,var(--primary,#2563eb));
 				font-weight: 700;
 			}
 		</style>
