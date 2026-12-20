@@ -36,6 +36,9 @@ class AJCore_Insurance_Mail {
 	/** Fields of a read policy that go onto the policy record. */
 	const FIELDS = array( 'carrier', 'policy_no', 'policy_type', 'named_insured', 'effective_date', 'expiry_date', 'premium', 'liability_limit', 'dwelling_limit', 'deductible', 'interested_party' );
 
+	/** Fields that belong to one term of a policy. */
+	const TERM_FIELDS = array( 'premium', 'liability_limit', 'dwelling_limit', 'deductible', 'interested_party' );
+
 	/** What an email or paper is (what AJOps may return as "event"). */
 	const EVENTS = array( 'declarations', 'renewal', 'bill', 'payment', 'past_due', 'cancellation', 'reinstatement', 'change', 'certificate', 'application', 'inspection', 'audit', 'other' );
 
@@ -317,13 +320,21 @@ class AJCore_Insurance_Mail {
 				if ( '' === $k ) {
 					continue;
 				}
-				$w = $out[ $k ] ?? array( 'carrier' => '', 'policy_type' => '', 'named_insured' => '', 'effective_date' => '', 'expiry_date' => '', 'renter_id' => '', 'property_id' => '', 'ai' => false, 'mail' => '', 'cancelled' => false );
+				$w = $out[ $k ] ?? array( 'carrier' => '', 'policy_type' => '', 'named_insured' => '', 'effective_date' => '', 'expiry_date' => '', 'renter_id' => '', 'property_id' => '', 'ai' => false, 'mail' => '', 'cancelled' => false, 'start' => '', 'more' => array() );
 				foreach ( array( 'carrier', 'policy_type', 'named_insured' ) as $c ) {
 					$w[ $c ] = '' !== $w[ $c ] ? $w[ $c ] : (string) ( $p[ $c ] ?? '' );
 				}
 				if ( (string) ( $p['expiry_date'] ?? '' ) > $w['expiry_date'] ) {
 					$w['expiry_date']    = (string) $p['expiry_date'];
 					$w['effective_date'] = (string) ( $p['effective_date'] ?? '' );
+				}
+				if ( '' === (string) ( $p['expiry_date'] ?? '' ) && '' === $w['start'] ) { // a paper with only the start date
+					$w['start'] = (string) ( $p['effective_date'] ?? '' );
+				}
+				foreach ( self::TERM_FIELDS as $c ) { // newest first, kept per term: last year's premium is not this year's
+					if ( ! empty( $p[ $c ] ) ) {
+						$w['more'][ (string) ( $p['expiry_date'] ?? '' ) ][ $c ] = $w['more'][ (string) ( $p['expiry_date'] ?? '' ) ][ $c ] ?? $p[ $c ];
+					}
 				}
 				foreach ( array( 'renter_id', 'property_id' ) as $c ) {
 					$v = (string) ( $p[ $c ] ?? '' );
@@ -353,6 +364,11 @@ class AJCore_Insurance_Mail {
 		return self::$known = $out;
 	}
 
+	/** The two dates can be the start and end of one policy term (a year at most). */
+	private static function one_term( $from, $end ) {
+		return '' !== $from && '' !== $end && $from < $end && strtotime( $end ) - strtotime( $from ) <= 370 * DAY_IN_SECONDS;
+	}
+
 	/** Fills what this email or paper does not say from the others about the same policy number. What it says itself stays. */
 	private static function complete( array $p ) {
 		$w = self::known()[ self::no_key( $p['policy_no'] ?? '' ) ] ?? null;
@@ -363,10 +379,22 @@ class AJCore_Insurance_Mail {
 			$p[ $k ] = '' !== (string) ( $p[ $k ] ?? '' ) ? $p[ $k ] : $w[ $k ];
 		}
 		$from = (string) ( $p['effective_date'] ?? '' );
-		if ( empty( $p['no_fixed_expiry'] ) && '' === (string) ( $p['expiry_date'] ?? '' ) && ( '' === $from || $from === $w['effective_date'] ) ) {
-			$p['effective_date'] = $w['effective_date'];
-			$p['expiry_date']    = $w['expiry_date'];
+		if ( '' === (string) ( $p['expiry_date'] ?? '' ) && '' !== $w['expiry_date']
+			&& ( '' === $from || $from === $w['effective_date'] || ( '' === $w['effective_date'] && self::one_term( $from, $w['expiry_date'] ) ) ) ) {
+			$p['effective_date']  = '' !== $from ? $from : $w['effective_date'];
+			$p['expiry_date']     = $w['expiry_date'];
+			$p['no_fixed_expiry'] = false;
 		}
+		$end = (string) ( $p['expiry_date'] ?? '' );
+		if ( '' === (string) ( $p['effective_date'] ?? '' ) && '' !== $end ) {
+			$p['effective_date'] = $end === $w['expiry_date'] && '' !== $w['effective_date'] ? $w['effective_date'] : ( self::one_term( $w['start'], $end ) ? $w['start'] : '' );
+		}
+		$p['effective_date'] = (string) ( $p['effective_date'] ?? '' );
+		$same                = '' === $p['effective_date'] || '' === $w['start'] || $p['effective_date'] === $w['start']; // papers without an end date: the same term?
+		foreach ( self::TERM_FIELDS as $k ) {
+			$p[ $k ] = ! empty( $p[ $k ] ) ? $p[ $k ] : ( ( '' !== $end ? $w['more'][ $end ][ $k ] ?? null : null ) ?? ( $same ? $w['more'][''][ $k ] ?? null : null ) ?? ( $p[ $k ] ?? null ) );
+		}
+		$p['interested_party'] = ! empty( $p['interested_party'] );
 		$p['cancelled'] = $w['cancelled'];
 		return $p;
 	}
@@ -411,6 +439,9 @@ class AJCore_Insurance_Mail {
 		$f    = AJCore_Insurance_Store::unjson( $item['facts'] );
 		$read = ! empty( $item['read_at'] );
 		$list = $read ? AJCore_Insurance_Store::unjson( $item['ai'] ) : self::from_rules( $item, $f );
+		foreach ( $list as $n => $row ) {
+			$list[ $n ]['src'] = $read ? $n : -1; // its place in what was read, for edit()
+		}
 		$said = array_filter( $list, static function ( $p ) { // a line with only a billing account proposes no policy
 			return '' !== (string) ( $p['policy_no'] ?? '' ) . (string) ( $p['carrier'] ?? '' );
 		} );
@@ -503,16 +534,30 @@ class AJCore_Insurance_Mail {
 			$r['set']       = $set;
 			// A business policy matched only by address is often a vendor's or tenant's certificate, and one
 			// in another name than the owner's may be the tenant's: staff check those.
-			// Safe to file without opening it: known policy, or a matched tenant / building, a number and a term. A term that is
+			// Safe to file without opening it: known policy, or a matched tenant / building and a number. Other fields may be
+			// missing: without an end date it is filed as "No date" (never counted as insured) and a later paper fills it. A term that is
 			// over also needs tenant_then() or the building; a former tenant's running term is for staff.
 			$building   = 'property' === $r['matched'] && $home && ( 'ours' === $r['grp'] || self::names_meet( $r['named_insured'], $r['party_name'] ) );
-			$sure       = $ended ? $then || $building : ( 'tenant' === $r['matched'] || $building ) && '' !== $end && empty( $p['cancelled'] );
+			$sure       = $ended ? $then || $building : ( 'tenant' === $r['matched'] || $building ) && empty( $p['cancelled'] );
 			$r['ended'] = 'create' === $r['action'] && $ended;
 			$r['ready'] = 'update' === $r['action'] || ( 'create' === $r['action'] && $sure && '' !== $r['policy_no'] );
 			if ( $r['vision_conflict'] ) {
 				$r['ready'] = false;
 			}
-			$r['cancelled'] = ! empty( $p['cancelled'] );
+			// Not certain, but most of it fits a tenant or building: staff may file it as it is, with the doubt shown.
+			$fits = count( array_filter( array(
+				'' !== $r['policy_no'],
+				'' !== $r['carrier'],
+				'' !== $r['policy_type'],
+				'' !== $r['effective_date'] || '' !== $end,
+				'' !== $r['property_key'],
+				self::names_meet( $r['named_insured'], $r['party_name'] ),
+			) ) );
+			$r['can_file'] = $r['ready'] || ( 'create' === $r['action'] && '' !== $r['grp'] && '' !== $r['party_key'] . $r['property_key'] && $fits >= 4
+				&& ( ! $ended || $then || $building ) && ! $r['vision_conflict'] && empty( $p['cancelled'] ) && ( '' !== $r['policy_no'] || $one ) );
+			$r['src']         = $read ? (int) ( $p['src'] ?? -1 ) : null; // null: not read yet, so not editable
+			$r['cancelled']   = ! empty( $p['cancelled'] );
+			$r['cancel_date'] = (string) ( $p['cancel_date'] ?? '' );
 			$out[]      = $r;
 		}
 		return $out;
@@ -562,7 +607,7 @@ class AJCore_Insurance_Mail {
 			return null;
 		}
 		return array_values( array_filter( array_map( static function ( $p ) {
-			return array_filter( array_diff_key( (array) $p, array( 'document_id' => 1, 'renter_id' => 1, 'property_id' => 1 ) ), static function ( $v ) {
+			return array_filter( array_diff_key( (array) $p, array( 'edited' => 1, 'document_id' => 1, 'renter_id' => 1, 'property_id' => 1 ) ), static function ( $v ) {
 				return null !== $v && '' !== $v && false !== $v;
 			} );
 		}, AJCore_Insurance_Store::unjson( $item['ai'] ) ) ) );
@@ -964,6 +1009,109 @@ class AJCore_Insurance_Mail {
 		return $out;
 	}
 
+	/** Fields staff can correct in the Inbox. */
+	const EDIT_TEXT   = array( 'carrier', 'policy_no', 'named_insured', 'address', 'receipt_no', 'account_no' );
+	const EDIT_DATE   = array( 'effective_date', 'expiry_date', 'notice_date', 'due_date', 'paid_date', 'cancel_date' );
+	const EDIT_AMOUNT = array( 'premium', 'liability_limit', 'dwelling_limit', 'deductible', 'amount_due', 'amount_paid' );
+
+	private static function sender_email( array $item ) {
+		return preg_match( '/[\w.+-]+@[\w.-]+\.\w+/', (string) $item['sender'], $m ) ? $m[0] : '';
+	}
+
+	/**
+	 * Staff correct one field of what was read; tenant and property are matched again. body: field, value, index (place in
+	 * "read"; -1 = a policy only the email's own text names, then proposal = its place in proposals).
+	 */
+	public static function edit( $id, array $b ) {
+		$item = self::row( $id );
+		if ( is_wp_error( $item ) ) {
+			return $item;
+		}
+		$bad = static function ( $text ) {
+			return new WP_Error( 'ajcore_insurance_mail', $text, array( 'status' => 400 ) );
+		};
+		if ( empty( $item['read_at'] ) ) {
+			return $bad( 'Read it with AI first.' );
+		}
+		$field = (string) ( $b['field'] ?? '' );
+		$value = trim( is_scalar( $b['value'] ?? '' ) ? (string) ( $b['value'] ?? '' ) : '' );
+		$list  = AJCore_Insurance_Store::unjson( $item['ai'] );
+		$i     = (int) ( $b['index'] ?? -1 );
+		if ( $i < 0 ) {
+			$p = self::proposals( $item )[ (int) ( $b['proposal'] ?? -1 ) ] ?? null;
+			if ( ! $p || -1 !== $p['src'] ) {
+				return $bad( 'This policy changed. Reload the Inbox.' );
+			}
+			$i          = count( $list );
+			$list[ $i ] = array_intersect_key( $p, array_flip( self::FIELDS ) );
+		}
+		if ( ! isset( $list[ $i ] ) ) {
+			return $bad( 'This policy changed. Reload the Inbox.' );
+		}
+		if ( in_array( $field, self::EDIT_DATE, true ) ) {
+			if ( '' !== $value && '' === self::date( $value ) ) {
+				return $bad( 'Not a valid date.' );
+			}
+		} elseif ( in_array( $field, self::EDIT_AMOUNT, true ) ) {
+			$value = str_replace( array( '$', ',', ' ' ), '', $value );
+			if ( '' !== $value && ( ! is_numeric( $value ) || $value < 0 ) ) {
+				return $bad( 'Not a valid amount.' );
+			}
+		} elseif ( ! in_array( $field, self::EDIT_TEXT, true ) ) {
+			return $bad( 'This field cannot be edited.' );
+		}
+		$p                     = $list[ $i ];
+		$p['edited']           = (array) ( $p['edited'] ?? array() );
+		$p['edited'][ $field ] = $value;
+		$new                   = self::with_edits( $p, $p['edited'], self::sender_email( $item ) );
+		if ( ! $new ) {
+			return $bad( 'Keep at least a policy number, company or account number.' );
+		}
+		$list[ $i ] = $new;
+		if ( ! self::put( $id, array( 'ai' => wp_json_encode( $list ) ) ) ) {
+			return new WP_Error( 'ajcore_insurance_mail', 'The change could not be saved.', array( 'status' => 500 ) );
+		}
+		self::$known    = null;
+		self::$mentions = null;
+		return self::out( self::row( $id ) );
+	}
+
+	/** One read policy with staff's corrections (field => value) on top, cleaned and matched. null = nothing left of it. */
+	private static function with_edits( array $p, array $edited, $email ) {
+		$p = array_merge( $p, $edited );
+		if ( ! empty( $edited['expiry_date'] ) ) {
+			$p['no_fixed_expiry'] = false;
+		}
+		if ( array_intersect( array_keys( $edited ), array( 'policy_no', 'effective_date', 'expiry_date' ) ) ) {
+			$p['vision_conflict'] = false; // staff decided which reading is right
+		}
+		$out = self::clean( array( $p ), $email )[0] ?? null;
+		return $out ? array_merge( $out, array( 'edited' => $edited ) ) : null;
+	}
+
+	/** Read again: staff's corrections stay. Matched by policy number, else when each read found one policy. */
+	private static function keep_edits( array $list, array $old, $email ) {
+		foreach ( $old as $o ) {
+			$edited = (array) ( $o['edited'] ?? array() );
+			if ( ! $edited ) {
+				continue;
+			}
+			$at = 1 === count( $old ) && 1 === count( $list ) ? 0 : null;
+			foreach ( $list as $n => $p ) {
+				if ( '' !== $p['policy_no'] && self::no_key( $p['policy_no'] ) === self::no_key( $o['policy_no'] ?? '' ) ) {
+					$at = $n;
+					break;
+				}
+			}
+			if ( null === $at ) {
+				$list[] = $o;
+			} else {
+				$list[ $at ] = self::with_edits( $list[ $at ], $edited, $email ) ?? $list[ $at ];
+			}
+		}
+		return $list;
+	}
+
 	private static function save_texts( $texts, array $allowed ) {
 		$db = AJCore_Insurance_Store::db();
 		foreach ( (array) $texts as $doc_id => $text ) {
@@ -985,8 +1133,8 @@ class AJCore_Insurance_Mail {
 			self::put( $id, array( 'error' => mb_substr( sanitize_text_field( (string) $b['error'] ), 0, 255 ) ) );
 			return self::out( self::row( $id ) );
 		}
-		$email = preg_match( '/[\w.+-]+@[\w.-]+\.\w+/', (string) $item['sender'], $m ) ? $m[0] : '';
-		$list  = self::clean( (array) ( $b['policies'] ?? array() ), $email );
+		$email = self::sender_email( $item );
+		$list  = self::keep_edits( self::clean( (array) ( $b['policies'] ?? array() ), $email ), AJCore_Insurance_Store::unjson( $item['ai'] ), $email );
 		foreach ( $list as &$p ) {
 			$p['document_id'] = in_array( $p['document_id'], $ids, true ) ? $p['document_id'] : 0;
 		}
@@ -1043,7 +1191,7 @@ class AJCore_Insurance_Mail {
 			}
 			$in = array_intersect_key( $p, array_flip( array_merge( self::FIELDS, array( 'grp', 'party_key', 'party_name', 'property_key', 'property_label' ) ) ) );
 			$in['source'] = (string) ( $item['source'] ?? 'email' );
-			$in['notes']  = sprintf( ( isset( $item['ref'] ) ? 'From Rentec file' : 'From email' ) . ' %s "%s".', substr( (string) $item['received_at'], 0, 10 ), $item['subject'] );
+			$in['notes']  = sprintf( ( isset( $item['ref'] ) ? 'From Rentec file' : 'From email' ) . ' %s "%s".', substr( (string) $item['received_at'], 0, 10 ), $item['subject'] ) . ( '' !== $p['cancel_date'] ? ' Notice: coverage ends ' . $p['cancel_date'] . ' unless paid.' : '' );
 		}
 		$pol = AJCore_Insurance_Store::save_policy( $in, $p['policy_id'] );
 		if ( is_wp_error( $pol ) ) {
@@ -1066,6 +1214,9 @@ class AJCore_Insurance_Mail {
 			return new WP_Error( 'ajcore_insurance_mail', 'Nothing to file on this email.', array( 'status' => 400 ) );
 		}
 		$out = self::file_one( $item, $p );
+		if ( ! is_wp_error( $out ) && 'create' === $p['action'] && '' === $p['policy_no'] ) {
+			return self::done( $id, true ); // without a number it would be proposed, and filed, again
+		}
 		return is_wp_error( $out ) ? $out : self::out( self::row( $id ) );
 	}
 
