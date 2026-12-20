@@ -10416,9 +10416,9 @@ class AJForms {
 				.ajp-other-info{min-width:0;display:flex;flex-direction:column}
 				.ajp-other-name{font-size:14px;font-weight:600;color:var(--ajp-ink);text-decoration:none;line-height:1.3}
 				a.ajp-other-name:hover{color:var(--ajp-accent);text-decoration:underline}
-				.ajp-other-price,.ajp-other-price *{font-size:13px!important;line-height:1.4!important;letter-spacing:0!important}
-				.ajp-other-price .ajcore-price-amount{font-weight:700!important;color:var(--ajp-ink)}
-				.ajp-other-price .ajcore-price-interval{color:var(--ajp-soft)}
+				.ajp-other-price{display:flex;align-items:baseline;gap:3px;font-size:15px;line-height:1.4;letter-spacing:0}
+				.ajp-other-price .ajcore-price-amount{font-size:15px!important;font-weight:700!important;color:var(--ajp-ink)}
+				.ajp-other-price .ajcore-price-interval{font-size:14px!important;color:var(--ajp-soft)}
 				.ajp-other-add{flex:0 0 auto;padding:5px 14px;border-radius:8px;border:1.5px solid var(--ajp-accent);color:var(--ajp-accent);font-size:13px;font-weight:700;text-decoration:none;background:#fff}
 				.ajp-other-add:hover{background:var(--ajn-button-bg-hover,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)));color:var(--ajn-button-text,#fff)}
 
@@ -10451,7 +10451,7 @@ class AJForms {
 			</style>
 			<?php
 		}
-		$has_facts = $cat_names || '' !== $c['turnaround'] || '' !== $c['audience'] || $c['requirements'];
+		$has_facts = '' !== $c['turnaround'] || '' !== $c['audience'] || $c['requirements'];
 		?>
 		<div class="ajp-page">
 			<?php if ( $listing_id && (int) get_queried_object_id() !== (int) $listing_id ) : ?>
@@ -10554,9 +10554,6 @@ class AJForms {
 						<p class="ajp-billing"><?php echo esc_html( $billing ); ?></p>
 						<?php if ( $has_facts ) : ?>
 							<dl class="ajp-facts">
-								<?php if ( $cat_names ) : ?>
-									<dt><?php esc_html_e( 'Category', 'ajforms' ); ?></dt><dd><?php echo esc_html( implode( ', ', $cat_names ) ); ?></dd>
-								<?php endif; ?>
 								<?php if ( '' !== $c['turnaround'] ) : ?>
 									<dt><?php esc_html_e( 'Turnaround', 'ajforms' ); ?></dt><dd><?php echo esc_html( $c['turnaround'] ); ?></dd>
 								<?php endif; ?>
