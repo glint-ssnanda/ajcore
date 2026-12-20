@@ -453,11 +453,11 @@ class AJCore_Zoho_Mail {
 			// Valuable Information") was cut short, the mailbox copy was never found and its attachments came back empty.
 			$url .= '?' . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 );
 		}
-		$response = wp_remote_request( $url, array( 'method' => $method, 'timeout' => 20, 'headers' => array( 'Authorization' => 'Zoho-oauthtoken ' . $token ) ) );
+		$response = wp_remote_request( $url, array( 'method' => $method, 'timeout' => false !== strpos( $path, '/attachments/' ) ? 60 : 20, 'headers' => array( 'Authorization' => 'Zoho-oauthtoken ' . $token ) ) );
 		// Reads are safe to repeat: a slow or dropped connection to Zoho gets two more tries before it counts as an error.
 		for ( $try = 0; 'GET' === $method && is_wp_error( $response ) && $try < 2; $try++ ) {
 			sleep( 1 );
-			$response = wp_remote_request( $url, array( 'method' => $method, 'timeout' => 20, 'headers' => array( 'Authorization' => 'Zoho-oauthtoken ' . $token ) ) );
+			$response = wp_remote_request( $url, array( 'method' => $method, 'timeout' => false !== strpos( $path, '/attachments/' ) ? 60 : 20, 'headers' => array( 'Authorization' => 'Zoho-oauthtoken ' . $token ) ) );
 		}
 		if ( is_wp_error( $response ) ) {
 			return $response;
@@ -1469,7 +1469,7 @@ class AJCore_Zoho_Mail {
 			$best = '';
 			foreach ( self::string_leaves( $v2['data'] ) as $leaf ) {
 				$leaf = preg_replace( '/\s+/', '', preg_replace( '/^data:[^,]+,/', '', $leaf ) );
-				if ( strlen( $leaf ) > strlen( $best ) && 0 === strlen( $leaf ) % 4 && preg_match( '/^[A-Za-z0-9+\/]+={0,2}$/', $leaf ) ) {
+				if ( strlen( $leaf ) > strlen( $best ) && 0 === strlen( $leaf ) % 4 && strlen( $leaf ) - strspn( $leaf, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/' ) === strlen( $leaf ) - strlen( rtrim( $leaf, '=' ) ) ) {
 					$best = $leaf;
 				}
 			}

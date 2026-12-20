@@ -24,6 +24,7 @@ class AJCore_Insurance_Mail {
 	const PIPELINE  = 'insurance';
 	const MAX_FILES = 6;
 	const MIN_PHOTO = 20480; // bytes
+	const MAX_MAIL_FILE = 26214400; // 25 MB, the most a mail attachment can be
 	const AUTO_OPTION = 'ajcore_insurance_auto_read_last';
 	const ALERT_DAYS = 45; // a cancellation / past-due notice older than this is no longer shown as an alert
 
@@ -287,6 +288,23 @@ class AJCore_Insurance_Mail {
 	}
 
 	/**
+	 * Rentec property id of the address shown on an email. An address remembered by policy number (mail links) is saved
+	 * as text only; without this it would show as "?" and could not be filed.
+	 */
+	private static function place_id( $name ) {
+		static $seen = array();
+		$name = trim( (string) $name );
+		if ( '' === $name ) {
+			return '';
+		}
+		if ( ! isset( $seen[ $name ] ) ) {
+			$hit           = (array) apply_filters( 'ajcore_insurance_match', array(), array( 'name' => '', 'address' => $name, 'email' => '' ) );
+			$seen[ $name ] = (string) ( $hit['property_id'] ?? '' );
+		}
+		return $seen[ $name ];
+	}
+
+	/**
 	 * What all emails and files together say about each policy number: one names the address, another the term. Per
 	 * number: carrier, policy_type, named_insured, the newest term, renter_id / property_id (only when no two disagree),
 	 * ai (read from a paper or email), mail (the newest email naming it), cancelled (the newest notice about it is a cancellation).
@@ -320,7 +338,10 @@ class AJCore_Insurance_Mail {
 				if ( '' === $k ) {
 					continue;
 				}
-				$w = $out[ $k ] ?? array( 'carrier' => '', 'policy_type' => '', 'named_insured' => '', 'effective_date' => '', 'expiry_date' => '', 'renter_id' => '', 'property_id' => '', 'ai' => false, 'mail' => '', 'cancelled' => false, 'start' => '', 'more' => array() );
+				$w = $out[ $k ] ?? array( 'carrier' => '', 'policy_type' => '', 'named_insured' => '', 'effective_date' => '', 'expiry_date' => '', 'renter_id' => '', 'property_id' => '', 'ai' => false, 'mail' => '', 'cancelled' => false, 'start' => '', 'more' => array(), 'ignored' => false, 'place' => '', 'unsure' => false );
+				if ( '' === $w['place'] && array( $k ) === array_values( array_unique( array_map( array( __CLASS__, 'no_key' ), $nos ) ) ) ) { // the email names this policy only
+					$w['place'] = (string) $item['property_name'];
+				}
 				foreach ( array( 'carrier', 'policy_type', 'named_insured' ) as $c ) {
 					$w[ $c ] = '' !== $w[ $c ] ? $w[ $c ] : (string) ( $p[ $c ] ?? '' );
 				}
@@ -342,6 +363,9 @@ class AJCore_Insurance_Mail {
 						$w[ $c ] = '' === $w[ $c ] || $v === $w[ $c ] ? $v : '?'; // two different ones: not certain
 					}
 				}
+				if ( 'ignored' === (string) $item['done'] && ( ! $read || empty( $p['rule'] ) ) ) {
+					$w['ignored'] = true; // staff: not ours. Holds for every email about it until that one is reopened
+				}
 				$bare    = self::bare( $p );
 				$w['ai'] = $w['ai'] || ( empty( $p['rule'] ) && ! $bare );
 				if ( '' === $w['mail'] && ( ! empty( $p['rule'] ) ? in_array( $kind, self::POLICY_KINDS, true ) : $bare && 'application' !== $p['event'] ) ) {
@@ -356,6 +380,7 @@ class AJCore_Insurance_Mail {
 			}
 		}
 		foreach ( $out as &$w ) {
+			$w['unsure'] = '?' === $w['renter_id'] || '?' === $w['property_id'];
 			foreach ( array( 'renter_id', 'property_id' ) as $c ) {
 				$w[ $c ] = '?' === $w[ $c ] ? '' : $w[ $c ];
 			}
@@ -369,8 +394,9 @@ class AJCore_Insurance_Mail {
 		return '' !== $from && '' !== $end && $from < $end && strtotime( $end ) - strtotime( $from ) <= 370 * DAY_IN_SECONDS;
 	}
 
-	/** Fills what this email or paper does not say from the others about the same policy number. What it says itself stays. */
-	private static function complete( array $p ) {
+	/** Fills what this email or paper does not say from the others about the same policy number. What it says itself stays.
+	 *  $since: the day of a bill or notice. A term that was over by then is not the one it is about. */
+	private static function complete( array $p, $since = '' ) {
 		$w = self::known()[ self::no_key( $p['policy_no'] ?? '' ) ] ?? null;
 		if ( ! $w ) {
 			return $p;
@@ -379,7 +405,7 @@ class AJCore_Insurance_Mail {
 			$p[ $k ] = '' !== (string) ( $p[ $k ] ?? '' ) ? $p[ $k ] : $w[ $k ];
 		}
 		$from = (string) ( $p['effective_date'] ?? '' );
-		if ( '' === (string) ( $p['expiry_date'] ?? '' ) && '' !== $w['expiry_date']
+		if ( '' === (string) ( $p['expiry_date'] ?? '' ) && '' !== $w['expiry_date'] && $w['expiry_date'] >= $since
 			&& ( '' === $from || $from === $w['effective_date'] || ( '' === $w['effective_date'] && self::one_term( $from, $w['expiry_date'] ) ) ) ) {
 			$p['effective_date']  = '' !== $from ? $from : $w['effective_date'];
 			$p['expiry_date']     = $w['expiry_date'];
@@ -400,14 +426,14 @@ class AJCore_Insurance_Mail {
 	}
 
 	/**
-	 * The AI found no policy in a bill or notice (it is not a policy paper), but the email names one: kept, on the
-	 * newest such email only, unless a paper about it was read.
+	 * The AI found no policy in a bill or notice (it is not a policy paper), but the email names one: kept when a paper
+	 * about it was read, else on the newest such email only.
 	 */
 	private static function named_only( array $item, array $f ) {
 		$known = self::known();
 		return array_values( array_filter( self::from_rules( $item, $f ), static function ( $p ) use ( $known, $item ) {
 			$w = $known[ self::no_key( $p['policy_no'] ) ] ?? null;
-			return $w && ! $w['ai'] && $w['mail'] === (string) $item['id'];
+			return $w && ( $w['ai'] || $w['mail'] === (string) $item['id'] );
 		} ) );
 	}
 
@@ -446,17 +472,22 @@ class AJCore_Insurance_Mail {
 			return '' !== (string) ( $p['policy_no'] ?? '' ) . (string) ( $p['carrier'] ?? '' );
 		} );
 		$list = $read && ! $said ? self::named_only( $item, $f ) : array_values( $said );
-		if ( $read ) { // a bill or notice proposes a policy only when no paper about it was read, and then only the newest one
-			$list = array_values( array_filter( $list, static function ( $p ) use ( $ix, $item ) {
+		if ( $read ) { // a bill or notice can be filed too, with what the others say; the rest are then "On file". An application is no policy yet
+			$list = array_values( array_filter( $list, static function ( $p ) use ( $ix ) {
 				$k = self::no_key( $p['policy_no'] ?? '' );
-				$w = self::known()[ $k ] ?? null;
-				return ! self::bare( $p ) || isset( $ix['policy'][ $k ] ) || ( $w && ! $w['ai'] && $w['mail'] === (string) $item['id'] );
+				return ! self::bare( $p ) || isset( $ix['policy'][ $k ] ) || ( '' !== $k && 'application' !== $p['event'] );
+			} ) );
+		}
+		if ( '' === (string) $item['done'] ) {
+			$list = array_values( array_filter( $list, static function ( $p ) use ( $ix ) {
+				$k = self::no_key( $p['policy_no'] ?? '' );
+				return isset( $ix['policy'][ $k ] ) || empty( self::known()[ $k ]['ignored'] );
 			} ) );
 		}
 		$one  = 1 === count( $list );
 		$out  = array();
 		foreach ( $list as $p ) {
-			$p    = self::complete( $p );
+			$p    = self::complete( $p, self::bare( $p ) || in_array( (string) $item['kind'], array( 'bill', 'payment', 'past_due' ), true ) ? substr( (string) $item['received_at'], 0, 10 ) : '' );
 			$type = (string) ( $p['policy_type'] ?? '' );
 			// The rule parser's match is about the whole email: only used when the email holds one policy.
 			$rid  = (string) ( $p['renter_id'] ?? '' );
@@ -471,6 +502,9 @@ class AJCore_Insurance_Mail {
 				$w   = self::known()[ self::no_key( $p['policy_no'] ?? '' ) ] ?? array();
 				$rid = (string) ( $w['renter_id'] ?? '' );
 				$pid = (string) ( $w['property_id'] ?? '' );
+				if ( '' === $rid && '' === $pid && empty( $w['unsure'] ) ) {
+					$pid = self::place_id( $one && '' !== (string) $item['property_name'] ? $item['property_name'] : ( $w['place'] ?? '' ) );
+				}
 			}
 			$home = in_array( $type, array( 'landlord', 'homeowners', 'property' ), true ); // a policy on the building itself
 			$comp = in_array( $type, array( 'auto', 'workers_comp', 'umbrella' ), true );
@@ -636,6 +670,7 @@ class AJCore_Insurance_Mail {
 			'error'         => (string) $item['error'],
 			'note'          => (string) $item['note'],
 			'to_read'       => $todo,
+			'ignored'       => 'ignored' === (string) $item['done'],
 			'state'         => self::state( $item, $props, $todo ),
 			'documents'     => self::documents( $item ),
 			'proposals'     => array_map( static function ( $p ) {
@@ -876,14 +911,14 @@ class AJCore_Insurance_Mail {
 			$notes[] = 'Only the first ' . self::MAX_FILES . ' of ' . count( $pdfs ) . ' files were read';
 		}
 		foreach ( array_slice( $pdfs, 0, self::MAX_FILES ) as $a ) {
-			if ( (int) $a['size'] > AJCore_Insurance_Links::MAX_BYTES ) {
-				$notes[] = $a['filename'] . ': too large';
+			if ( (int) $a['size'] > self::MAX_MAIL_FILE ) {
+				$notes[] = $a['filename'] . ': too large (' . size_format( (int) $a['size'] ) . ', 25 MB maximum)';
 				continue;
 			}
 			$bytes = $zoho->intake_attachment( (string) $item['message_id'], (string) $a['attachment_id'], $mailbox );
 			$mime  = is_wp_error( $bytes ) ? '' : ( 0 === strpos( ltrim( (string) $bytes ), '%PDF' ) ? 'application/pdf' : AJCore_Zoho_Mail::photo_mime( $bytes ) );
-			if ( '' === $mime || strlen( $bytes ) > AJCore_Insurance_Links::MAX_BYTES ) {
-				$notes[] = $a['filename'] . ': ' . ( is_wp_error( $bytes ) ? $bytes->get_error_message() : ( '' === $mime ? 'not a readable PDF or photo' : 'too large' ) );
+			if ( '' === $mime || strlen( $bytes ) > self::MAX_MAIL_FILE ) {
+				$notes[] = $a['filename'] . ( (int) $a['size'] ? ' (' . size_format( (int) $a['size'] ) . ')' : '' ) . ': ' . ( is_wp_error( $bytes ) ? $bytes->get_error_message() : ( '' === $mime ? 'not a readable PDF or photo' : 'too large' ) );
 				continue;
 			}
 			if ( 'application/pdf' !== $mime && strlen( $bytes ) < self::MIN_PHOTO ) {
@@ -904,7 +939,7 @@ class AJCore_Insurance_Mail {
 		}
 		$ids = array_values( array_unique( $ids ) );
 		self::put( $id, array( 'docs' => wp_json_encode( $ids ), 'note' => mb_substr( implode( ' | ', $notes ), 0, 1000 ) ) );
-		return self::fetched( $item, $ids, mb_substr( (string) $m['body_text'], 0, 20000 ), count( $notes ) );
+		return self::fetched( $item, $ids, mb_substr( (string) $m['body_text'], 0, 20000 ), count( $notes ) ) + array( 'why' => mb_substr( implode( ' | ', $notes ), 0, 1000 ) );
 	}
 
 	/** Step 1 for a Rentec file: downloaded once, then read from our copy. */
@@ -1254,13 +1289,14 @@ class AJCore_Insurance_Mail {
 		return $out;
 	}
 
-	/** Staff settled the email themselves ($done true), or want it back. */
-	public static function done( $id, $done ) {
+	/** Staff settled the email themselves ($done true), or want it back. $ignore: its policies are not ours. */
+	public static function done( $id, $done, $ignore = false ) {
 		$item = self::row( $id );
 		if ( is_wp_error( $item ) ) {
 			return $item;
 		}
-		self::put( $id, array( 'done' => $done ? 'done' : '', 'done_by' => $done ? AJCore_Insurance_Store::user_login() : '' ) );
+		self::put( $id, array( 'done' => $ignore ? 'ignored' : ( $done ? 'done' : '' ), 'done_by' => $done ? AJCore_Insurance_Store::user_login() : '' ) );
+		self::$known = null;
 		return self::out( self::row( $id ) );
 	}
 

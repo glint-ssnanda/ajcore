@@ -76,7 +76,7 @@ class AJCore_Insurance_API {
 			array( 'POST', '/ops/insurance/documents/{id}', 'File a document on a policy (policy_id), mark it not a policy (status=not_policy), back to pending, or delete (delete=1).' ),
 			array( 'GET', '/ops/insurance/links/preview', 'party_key=: the upload-link email as it will be sent (to, subject, body).' ),
 			array( 'GET', '/ops/insurance/inbox', 'insurance@ emails (Mail Pipeline) and insurance files in Rentec, with what was read from them, the policies they propose and a state.' ),
-			array( 'POST', '/ops/insurance/inbox/{id}/{fetch|read|edit|file|done|reopen}', 'id: email number or rentec-{account}-{file id}. fetch: text and PDFs from Zoho, or the Rentec file; read: save the policies AJOps extracted (policies[], texts{}); edit: correct one field of it (index, field, value), kept when read again; file: create / update the policy (index).' ),
+			array( 'POST', '/ops/insurance/inbox/{id}/{fetch|read|edit|file|done|ignore|reopen}', 'id: email number or rentec-{account}-{file id}. fetch: text and PDFs from Zoho, or the Rentec file; read: save the policies AJOps extracted (policies[], texts{}); edit: correct one field of it (index, field, value), kept when read again; file: create / update the policy (index); ignore: not ours, also for other emails about the same policy number.' ),
 			array( 'POST', '/ops/insurance/inbox/file-ready', 'File every ready proposal.' ),
 			array( 'POST', '/ops/insurance/inbox/auto-run', 'AJOps reports its hourly AI read: read, failed, error.' ),
 			array( 'POST', '/ops/insurance/documents/{id}/read', 'Save the policy AJOps extracted from an uploaded document.' ),
@@ -112,7 +112,7 @@ class AJCore_Insurance_API {
 		$r( '/inbox', 'GET', 'inbox' );
 		$r( '/inbox/file-ready', 'POST', 'inbox_file_ready' );
 		$r( '/inbox/auto-run', 'POST', 'inbox_auto_run' );
-		$r( '/inbox/(?P<id>\d+|rentec-[\w-]+-\d+)/(?P<do>fetch|read|edit|file|done|reopen)', 'POST', 'inbox_do' );
+		$r( '/inbox/(?P<id>\d+|rentec-[\w-]+-\d+)/(?P<do>fetch|read|edit|file|done|ignore|reopen)', 'POST', 'inbox_do' );
 		$r( '/documents/(?P<id>\d+)/read', 'POST', 'document_read' );
 	}
 
@@ -624,7 +624,7 @@ class AJCore_Insurance_API {
 			case 'file':
 				return self::reply( AJCore_Insurance_Mail::file( $id, (int) ( $b['index'] ?? 0 ) ) );
 			default:
-				return self::reply( AJCore_Insurance_Mail::done( $id, 'done' === $req['do'] ) );
+				return self::reply( AJCore_Insurance_Mail::done( $id, 'reopen' !== $req['do'], 'ignore' === $req['do'] ) );
 		}
 	}
 
