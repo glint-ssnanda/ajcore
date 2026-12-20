@@ -1322,16 +1322,16 @@ class AJForms {
 				padding: 0 22px;
 				border: 0;
 				border-radius: 999px;
-				background: linear-gradient(135deg, var(--ajp-accent,#2563eb) 0%, color-mix(in srgb,var(--ajp-accent,#6d3df5) 78%,#000) 100%);
-				color: #fff;
+				background: var(--ajn-button-bg,var(--ajp-accent,#0f7ac6));
+				color: var(--ajn-button-text,#fff);
 				font-size: 15px;
 				font-weight: 800;
-				box-shadow: 0 14px 32px color-mix(in srgb,var(--ajp-accent,#2563eb) 28%,transparent);
+				box-shadow: 0 14px 32px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)) 28%,transparent);
 			}
 			body.login .button-primary:hover,
 			body.login .button-primary:focus {
-				background: linear-gradient(135deg, color-mix(in srgb,var(--ajp-accent,color-mix(in srgb,var(--ajp-accent,#1d4ed8) 82%,#000)) 82%,#000) 0%, color-mix(in srgb,var(--ajp-accent,#5b21d9) 72%,#000) 100%);
-				box-shadow: 0 16px 36px color-mix(in srgb,var(--ajp-accent,#2563eb) 34%,transparent);
+				background: var(--ajn-button-bg-hover,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)));
+				box-shadow: 0 16px 36px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)) 34%,transparent);
 			}
 			body.login #nav,
 			body.login #backtoblog {
@@ -6860,13 +6860,13 @@ class AJForms {
 					padding:12px 19px;
 					border:0;
 					border-radius:999px;
-					background:linear-gradient(135deg,var(--ajp-accent,#3157ff) 0%,#6d3df2 100%);
-					color:#fff!important;
+					background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6));
+					color:var(--ajn-button-text,#fff)!important;
 					font-weight:900;
 					letter-spacing:-.015em;
 					text-decoration:none;
 					cursor:pointer;
-					box-shadow:0 18px 38px color-mix(in srgb,var(--ajp-accent,#3157ff) 24%,transparent);
+					box-shadow:0 18px 38px color-mix(in srgb,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)) 24%,transparent);
 					transition:transform .18s ease,box-shadow .18s ease,filter .18s ease,opacity .18s ease;
 				}
 				.ajcore-portal-shell .button:hover,
@@ -7042,7 +7042,7 @@ class AJForms {
 				.ajcore-portal-shell .aj-portal-task-form{display:grid;gap:9px;min-width:260px;margin-top:10px}
 				.ajcore-portal-shell .aj-portal-task-form textarea{width:100%;border:1px solid color-mix(in srgb,var(--ajp-accent,#3157ff) 16%,#fff);border-radius:14px;padding:10px 12px;background:#fff;min-height:72px;font:inherit;color:#0f172a}
 				.ajcore-portal-shell .aj-portal-task-actions{display:flex;gap:8px;flex-wrap:wrap}
-				.ajcore-portal-shell .aj-portal-task-comment-button{min-height:38px;padding:9px 15px;font-size:13px;background:linear-gradient(135deg,var(--ajp-accent,#2563eb) 0%,color-mix(in srgb,var(--ajp-accent,#4f46e5) 85%,#000) 100%)}
+				.ajcore-portal-shell .aj-portal-task-comment-button{min-height:38px;padding:9px 15px;font-size:13px;background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6))}
 				.ajcore-portal-shell .aj-portal-task-complete-button{min-height:38px;padding:9px 15px;font-size:13px;background:linear-gradient(135deg,#16a34a 0%,#10b981 100%)}
 
 				.ajcore-portal-shell .aj-portal-profile-block{border:1px solid color-mix(in srgb,var(--ajp-accent,#3157ff) 14%,#fff);border-radius:28px;background:radial-gradient(circle at 100% 0%,color-mix(in srgb,var(--ajp-accent,#2563eb) 12%,transparent),transparent 34%),linear-gradient(180deg,#fff 0%,color-mix(in srgb,var(--ajp-accent,#3157ff) 4%,#fff) 100%);padding:30px;width:min(860px,100%);box-shadow:0 22px 54px rgba(15,23,42,.08)}
@@ -7067,7 +7067,7 @@ class AJForms {
 				.ajcore-portal-shell .aj-portal-quick-actions{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 18px}
 				.ajcore-portal-shell .aj-portal-inline-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 				.ajcore-portal-shell .aj-portal-action-button{min-height:38px;padding:10px 17px;font-size:14px;box-shadow:none}
-				.ajcore-portal-shell .aj-portal-action-resume{min-height:48px;padding:13px 24px;background:linear-gradient(135deg,#16a34a 0%,#10b981 100%)!important;color:#fff!important;box-shadow:0 18px 36px rgba(16,185,129,.24)!important}
+				.ajcore-portal-shell .aj-portal-action-resume{min-height:48px;padding:13px 24px;background:linear-gradient(135deg,#16a34a 0%,#10b981 100%)!important;color:var(--ajn-button-text,#fff)!important;box-shadow:0 18px 36px rgba(16,185,129,.24)!important}
 				.ajcore-portal-shell .aj-portal-action-cancel{min-height:38px;padding:9px 16px;background:#fee2e2!important;color:#991b1b!important;border:1px solid #fecaca!important;box-shadow:none!important}
 
 				.ajcore-portal-shell .aj-portal-empty-state{position:relative;overflow:hidden;border:1px solid color-mix(in srgb,var(--ajp-accent,#3157ff) 14%,#fff);border-radius:28px;padding:30px;background:linear-gradient(180deg,#fff 0%,color-mix(in srgb,var(--ajp-accent,#3157ff) 4%,#fff) 100%);box-shadow:0 24px 64px rgba(15,23,42,.075);width:min(900px,100%)}
@@ -15578,7 +15578,7 @@ class AJForms {
 		.aj-res-cart-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px}
 		.aj-res-cart-title-row{display:flex;align-items:center;gap:10px}
 		.aj-res-cart-title-text{font-size:15px;font-weight:700;color:#1e293b;margin:0}
-		.aj-res-cart-badge{background:#cbd5e1;color:#fff;font-size:11px;font-weight:800;min-width:20px;height:20px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;transition:transform .15s,background .2s}
+		.aj-res-cart-badge{background:#cbd5e1;color:#334155;font-size:11px;font-weight:800;min-width:20px;height:20px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;transition:transform .15s,background .2s}
 		.aj-res-cart-badge.has-items{background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6));color:var(--ajn-button-text,#fff)}
 		.aj-res-cart-badge.pulse{animation:aj-badge-pop .28s ease}
 		@keyframes aj-badge-pop{0%{transform:scale(1)}50%{transform:scale(1.45)}100%{transform:scale(1)}}
@@ -15597,7 +15597,7 @@ class AJForms {
 		.aj-res-cart-footer{display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid #e2e8f0;margin-top:6px}
 		.aj-res-cart-total-label{font-size:14px;font-weight:700;color:#1e293b}
 		.aj-res-cart-total-amount{color:#166534;margin-left:4px}
-		.aj-res-checkout-btn{background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6))!important;border:none!important;color:#fff!important;font-size:13px!important;font-weight:700!important;padding:7px 20px!important;border-radius:8px!important;cursor:pointer!important;transition:opacity .15s,transform .1s!important}
+		.aj-res-checkout-btn{background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6))!important;border:none!important;color:var(--ajn-button-text,#fff)!important;font-size:13px!important;font-weight:700!important;padding:7px 20px!important;border-radius:8px!important;cursor:pointer!important;transition:opacity .15s,transform .1s!important}
 		.aj-res-checkout-btn:hover:not(:disabled){background:var(--ajn-button-bg-hover,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)))!important;color:var(--ajn-button-text,#fff)!important;transform:translateY(-1px)}
 		.aj-res-checkout-btn:disabled{opacity:.55;cursor:not-allowed!important;transform:none!important}
 		.aj-res-cart-msg{font-size:12px;color:#991b1b;margin:8px 0 0;padding:6px 10px;background:#fee2e2;border-radius:7px;display:none}
@@ -15650,7 +15650,7 @@ class AJForms {
 		.aj-res-modal-box label span{display:block;margin-bottom:5px}
 		.aj-res-modal-box input,.aj-res-modal-box textarea{width:100%;border:1.5px solid #e2e8f0;border-radius:9px;padding:9px 12px;font-size:14px;box-sizing:border-box;transition:border-color .15s,box-shadow .15s}
 		.aj-res-modal-box input:focus,.aj-res-modal-box textarea:focus{border-color:var(--ajp-accent,#3157ff);outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--ajp-accent,#3157ff) 12%,transparent)}
-		.aj-res-pay-button{width:100%!important;padding:11px!important;font-size:14px!important;font-weight:700!important;background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6))!important;border:none!important;border-radius:10px!important;color:#fff!important;cursor:pointer;transition:opacity .15s}
+		.aj-res-pay-button{width:100%!important;padding:11px!important;font-size:14px!important;font-weight:700!important;background:var(--ajn-button-bg,var(--ajp-accent,#0f7ac6))!important;border:none!important;border-radius:10px!important;color:var(--ajn-button-text,#fff)!important;cursor:pointer;transition:opacity .15s}
 		.aj-res-pay-button:hover:not(:disabled){background:var(--ajn-button-bg-hover,var(--ajn-button-bg,var(--ajp-accent,#0f7ac6)))!important;color:var(--ajn-button-text,#fff)!important}
 		.aj-res-pay-button:disabled{opacity:.55;cursor:not-allowed}
 		.aj-res-spinner{display:none;font-size:13px;color:#64748b;margin-top:8px;text-align:center}
