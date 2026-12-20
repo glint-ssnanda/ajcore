@@ -1245,7 +1245,7 @@ class AJForms {
 					radial-gradient(circle at top right, rgba(99, 102, 241, 0.18), transparent 36rem),
 					linear-gradient(180deg, color-mix(in srgb,var(--ajp-accent,var(--primary,#3157ff)) 4%,#fff) 0%, color-mix(in srgb,var(--ajp-accent,var(--primary,#3157ff)) 8%,#fff) 100%);
 				color: #0f172a;
-				font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+				font-family: var(--ajn-font-body, var(--font-body, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif));
 			}
 			body.login #login {
 				width: min(420px, calc(100vw - 32px));
@@ -5904,7 +5904,7 @@ class AJForms {
 
 		ob_start();
 		?>
-		<div class="aj-customer-portal aj-staff-switcher" style="max-width:860px;margin:0 auto;font-family:Inter,ui-sans-serif,system-ui,sans-serif;">
+		<div class="aj-customer-portal aj-staff-switcher" style="max-width:860px;margin:0 auto;font-family:var(--ajn-font-body,var(--font-body,system-ui,sans-serif));">
 			<div style="margin:0 0 18px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--ajp-accent,#2563eb) 28%,#fff);border-radius:12px;background:color-mix(in srgb,var(--ajp-accent,#2563eb) 8%,#fff);color:color-mix(in srgb,var(--ajp-accent,#1e40af) 78%,#000);font-weight:600;">
 				<?php echo esc_html( sprintf( __( 'You are signed in as staff (%s). Pick a client below to view their portal exactly as they see it. Every session is logged.', 'ajforms' ), wp_get_current_user()->user_email ) ); ?>
 			</div>
@@ -6829,7 +6829,7 @@ class AJForms {
 					   not start far below the site header. */
 					margin:-20px 0 0 calc(50% - 50vw + 24px);
 					padding:0 0 20px;
-					font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+					font-family:var(--ajn-font-body,var(--font-body,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif));
 					color:var(--ajp-ink);
 				}
 				.ajcore-portal-shell:before{
@@ -6843,9 +6843,9 @@ class AJForms {
 					pointer-events:none;
 				}
 				.ajcore-portal-shell *{box-sizing:border-box}
-				.ajcore-portal-shell h1{margin:0 0 8px;padding:0;font-size:22px;line-height:1.08;letter-spacing:-.04em;color:var(--ajp-ink)}
-				.ajcore-portal-shell h2{margin:0 0 12px;padding:0;font-size:clamp(22px,1.9vw,28px);line-height:1;letter-spacing:-.055em;background:linear-gradient(135deg,color-mix(in srgb,var(--ajp-accent,#1d4ed8) 82%,#000) 0%,var(--ajp-accent,#3157ff) 42%,color-mix(in srgb,var(--ajp-accent,#7c3aed) 78%,#000) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-wrap:balance}
-				.ajcore-portal-shell h3{margin:16px 0 8px;padding:0;font-size:18px;line-height:1.16;letter-spacing:-.04em;color:var(--ajp-ink)}
+				.ajcore-portal-shell h1{font-family:var(--ajn-font-heading,var(--font-heading,inherit));margin:0 0 8px;padding:0;font-size:22px;line-height:1.08;letter-spacing:-.04em;color:var(--ajp-ink)}
+				.ajcore-portal-shell h2{font-family:var(--ajn-font-heading,var(--font-heading,inherit));margin:0 0 12px;padding:0;font-size:clamp(22px,1.9vw,28px);line-height:1;letter-spacing:-.055em;background:linear-gradient(135deg,color-mix(in srgb,var(--ajp-accent,#1d4ed8) 82%,#000) 0%,var(--ajp-accent,#3157ff) 42%,color-mix(in srgb,var(--ajp-accent,#7c3aed) 78%,#000) 100%);-webkit-background-clip:text;background-clip:text;color:transparent;text-wrap:balance}
+				.ajcore-portal-shell h3{font-family:var(--ajn-font-heading,var(--font-heading,inherit));margin:16px 0 8px;padding:0;font-size:18px;line-height:1.16;letter-spacing:-.04em;color:var(--ajp-ink)}
 				.ajcore-portal-shell h3:first-of-type{margin-top:0}
 				.ajcore-portal-shell p{color:#334155;line-height:1.5;font-size:14.5px}
 				.ajcore-portal-shell a{color:var(--ajp-accent,#2563eb);text-decoration:none;font-weight:800}
