@@ -897,3 +897,143 @@ function ajcore_print_site_cart_launcher() {
 	<?php
 }
 add_action( 'wp_footer', 'ajcore_print_site_cart_launcher', 20 );
+
+/* ---- Structured data for product pages (theme schema graph) --------------------------------
+ *
+ * AJNanda owns the schema graph; AJCore owns pricing and product FAQs, so it supplies them
+ * through the theme's filters. Prices come from the synced catalog row shown on the page —
+ * never hardcoded — and test/inactive prices emit nothing.
+ */
+
+/** Offer array for one synced price row, or empty when it must not be published. */
+function ajcore_product_schema_offer( $row, $url ) {
+	if ( ! is_array( $row ) || empty( $row['price_active'] ) || empty( $row['product_active'] ) || ajcore_price_is_test( $row ) ) {
+		return array();
+	}
+	if ( ! isset( $row['amount'] ) || ! is_numeric( $row['amount'] ) ) {
+		return array();
+	}
+	$offer = array(
+		'@type'         => 'Offer',
+		'price'         => number_format( (float) $row['amount'], 2, '.', '' ),
+		'priceCurrency' => strtoupper( (string) ( $row['currency'] ?? 'usd' ) ),
+		'availability'  => 'https://schema.org/InStock',
+		'url'           => $url,
+	);
+	$interval = (string) ( $row['recurring_interval'] ?? '' );
+	$durations = array( 'day' => 'P1D', 'week' => 'P1W', 'month' => 'P1M', 'year' => 'P1Y' );
+	if ( isset( $durations[ $interval ] ) ) {
+		$count = max( 1, (int) ( $row['recurring_interval_count'] ?? 1 ) );
+		$offer['priceSpecification'] = array(
+			'@type'         => 'UnitPriceSpecification',
+			'price'         => $offer['price'],
+			'priceCurrency' => $offer['priceCurrency'],
+			'billingDuration' => 1 === $count ? $durations[ $interval ] : 'P' . $count . substr( $durations[ $interval ], 2 ),
+		);
+	}
+	return $offer;
+}
+
+/** Service/Product Offer for the page being rendered (theme filter). */
+function ajcore_product_page_schema_offer( $offer, $context ) {
+	$page_id  = isset( $context->post_id ) ? (int) $context->post_id : 0;
+	$price_id = $page_id ? ajcore_product_catalog_price_for_page( $page_id ) : '';
+	$row      = '' !== $price_id ? ajcore_product_catalog_price_row( $price_id ) : null;
+	// A paired page (e.g. setup + subscription) offers the recurring price when present.
+	if ( $row && empty( $row['recurring_interval'] ) ) {
+		$dependencies = get_option( 'ajcore_public_product_dependencies', array() );
+		foreach ( is_array( $dependencies ) ? $dependencies : array() as $parent_id => $dependency ) {
+			if ( is_array( $dependency ) && isset( $dependency['requires_price_id'] ) && (string) $dependency['requires_price_id'] === $price_id ) {
+				$parent = ajcore_product_catalog_price_row( (string) $parent_id );
+				if ( $parent && ! empty( $parent['recurring_interval'] ) ) {
+					$row = $parent;
+				}
+			}
+		}
+	}
+	$built = $row ? ajcore_product_schema_offer( $row, isset( $context->url ) ? $context->url : '' ) : array();
+	return $built ? $built : $offer;
+}
+add_filter( 'ajnanda_search_ai_service_offer', 'ajcore_product_page_schema_offer', 10, 2 );
+
+/** FAQPage node from the product's visible FAQs (Stripe metadata), when the page has none yet. */
+function ajcore_product_page_schema_faq( $nodes, $is_singular, $post_id, $context ) {
+	if ( ! $is_singular || ! $post_id ) {
+		return $nodes;
+	}
+	foreach ( (array) $nodes as $node ) {
+		if ( isset( $node['@type'] ) && 'FAQPage' === $node['@type'] ) {
+			return $nodes;
+		}
+	}
+	$price_id = ajcore_product_catalog_price_for_page( (int) $post_id );
+	$row      = '' !== $price_id ? ajcore_product_catalog_price_row( $price_id ) : null;
+	if ( ! $row || ajcore_price_is_test( $row ) ) {
+		return $nodes;
+	}
+	$questions = array();
+	foreach ( ajcore_product_page_content( $row )['faqs'] as $faq ) {
+		$questions[] = array(
+			'@type'          => 'Question',
+			'name'           => $faq['q'],
+			'acceptedAnswer' => array( '@type' => 'Answer', 'text' => $faq['a'] ),
+		);
+	}
+	if ( ! $questions ) {
+		return $nodes;
+	}
+	$url   = isset( $context->url ) ? $context->url : get_permalink( $post_id );
+	$faq_id = trailingslashit( $url ) . '#faq';
+	$nodes[] = array(
+		'@type'      => 'FAQPage',
+		'@id'        => $faq_id,
+		'url'        => $url . '#faq',
+		'isPartOf'   => array( '@id' => trailingslashit( $url ) . '#webpage' ),
+		'mainEntity' => $questions,
+	);
+	foreach ( $nodes as &$node ) {
+		if ( isset( $node['@type'] ) && 'WebPage' === $node['@type'] ) {
+			$node['hasPart'] = isset( $node['hasPart'] ) ? array_merge( (array) $node['hasPart'], array( array( '@id' => $faq_id ) ) ) : array( '@id' => $faq_id );
+		}
+	}
+	unset( $node );
+	return $nodes;
+}
+add_filter( 'ajnanda_search_ai_schema_nodes', 'ajcore_product_page_schema_faq', 10, 4 );
+
+/** OfferCatalog of every published product page, for the identity node (theme filter). */
+function ajcore_product_schema_offer_catalog( $catalog, $profile ) {
+	$cache = get_option( 'ajforms_stripe_products_cache', array() );
+	$items = array();
+	$seen_pages = array();
+	foreach ( is_array( $cache ) && isset( $cache['prices'] ) ? (array) $cache['prices'] : array() as $row ) {
+		if ( ! is_array( $row ) || empty( $row['id'] ) ) {
+			continue;
+		}
+		$page_id = ajcore_product_catalog_page_for_price( (string) $row['id'] );
+		if ( ! $page_id || isset( $seen_pages[ $page_id ] ) ) {
+			continue;
+		}
+		$url   = get_permalink( $page_id );
+		$offer = ajcore_product_schema_offer( $row, $url );
+		if ( ! $offer ) {
+			continue;
+		}
+		$seen_pages[ $page_id ] = true;
+		$offer['itemOffered'] = array(
+			'@type' => 'Service',
+			'name'  => ajcore_product_display_name( $row ),
+			'url'   => $url,
+		);
+		$items[] = $offer;
+	}
+	if ( ! $items ) {
+		return $catalog;
+	}
+	return array(
+		'@type'           => 'OfferCatalog',
+		'name'            => __( 'Services', 'ajforms' ),
+		'itemListElement' => $items,
+	);
+}
+add_filter( 'ajnanda_search_ai_offer_catalog', 'ajcore_product_schema_offer_catalog', 10, 2 );
